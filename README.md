@@ -71,3 +71,25 @@ EXPO_PUBLIC_API_URL=http://localhost:3000/api
 Подготовлены стартовый экран, формы регистрации и входа, безопасное локальное хранение access token и форма профиля с интеграцией через API. Проект обновлён до Expo SDK 58, React 19.3 и React Native 0.88. Для полноценной работы авторизации нужно реализовать серверные маршруты из контракта и настроить `.env`.
 
 Дневник питания, синхронизация, тесты и публикационные настройки ещё не реализованы. После обновления необходимо выполнить установку зависимостей, Expo Doctor, проверку TypeScript и тестирование на устройстве.
+
+## Backend (initial implementation)
+
+A first backend implementation is available in `backend/`:
+
+- Express + TypeScript API
+- PostgreSQL schema in `backend/schema.sql`
+- Registration and login with bcrypt password hashing
+- Signed bearer access tokens
+- Authenticated profile read/update endpoints
+- Request validation, security headers and rate limiting
+
+To run it locally, create a PostgreSQL database, execute `backend/schema.sql`, copy `backend/.env.example` to `backend/.env`, set `DATABASE_URL` and a private `JWT_SECRET` (at least 32 characters), then run from the `backend/` directory:
+
+```bash
+npm install
+npm run dev
+```
+
+Check the server at `http://localhost:3000/api/health`. For the mobile app, set `EXPO_PUBLIC_API_URL` in the project root to `http://YOUR_COMPUTER_LAN_IP:3000/api` (not `localhost` when testing on a physical phone).
+
+This backend is an initial development foundation, not a production deployment. Automated tests, HTTPS hosting, password recovery, refresh-token rotation, monitoring and database backups still need to be added before public launch.
