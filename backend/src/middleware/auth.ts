@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import jwt, { type JwtPayload } from "jsonwebtoken";
 
-const jwtSecret = process.env.JWT_SECRET;
+const jwtSecret = process.env.JWT_SECRET ?? "";
 
 if (!jwtSecret || jwtSecret.length < 32) {
   throw new Error("JWT_SECRET must be set and contain at least 32 characters.");
