@@ -1,9 +1,123 @@
-import { SafeAreaView, Text, View, StyleSheet } from "react-native";
-export default function Home() {
-  return <SafeAreaView style={s.page}><View style={s.mark}><Text style={s.markText}>П</Text></View>
-    <Text style={s.brand}>П У Т Ь</Text><Text style={s.title}>Маленькие шаги.</Text><Text style={s.titleAccent}>Большие изменения.</Text>
-    <Text style={s.copy}>Мобильный клиент подключается к тому же API и доменной логике, что и веб-приложение.</Text>
-    <View style={s.card}><Text style={s.cardTitle}>Следующий шаг</Text><Text style={s.copy}>Настроить API URL, авторизацию, синхронизацию и нативные возможности устройства.</Text></View>
-  </SafeAreaView>;
+import { SafeAreaView } from "react-native-safe-area-context";
+import { StyleSheet, Text, View } from "react-native";
+
+export default function HomeScreen() {
+  return (
+    <SafeAreaView style={styles.page} edges={["top", "bottom"]}>
+      <View style={styles.content}>
+        <View style={styles.mark}>
+          <Text style={styles.markText}>П</Text>
+        </View>
+
+        <Text style={styles.brand}>П У Т Ь</Text>
+
+        <View style={styles.hero}>
+          <Text style={styles.title}>Маленькие шаги.</Text>
+          <Text style={styles.titleAccent}>Большие изменения.</Text>
+          <Text style={styles.copy}>
+            Пространство для осознанных привычек, питания и заботы о себе.
+          </Text>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.cardMark} />
+          <Text style={styles.cardTitle}>Ваш путь начинается здесь</Text>
+          <Text style={styles.cardCopy}>
+            Мы готовим личный кабинет, дневник питания и понятную аналитику
+            прогресса. Всё — постепенно, без лишнего давления.
+          </Text>
+        </View>
+
+        <Text style={styles.footer}>Один день за раз</Text>
+      </View>
+    </SafeAreaView>
+  );
 }
-const s=StyleSheet.create({page:{flex:1,backgroundColor:"#f8f8f3",padding:28,justifyContent:"center"},mark:{width:52,height:52,borderRadius:17,backgroundColor:"#315d48",alignItems:"center",justifyContent:"center"},markText:{color:"white",fontSize:28},brand:{color:"#315d48",letterSpacing:5,marginTop:16,fontWeight:"700"},title:{fontSize:36,color:"#20352c",marginTop:42,fontFamily:"Georgia"},titleAccent:{fontSize:36,color:"#315d48",fontFamily:"Georgia"},copy:{color:"#738178",lineHeight:23,marginTop:16},card:{backgroundColor:"white",borderRadius:20,padding:22,marginTop:36,borderWidth:1,borderColor:"#e4e9e1"},cardTitle:{fontSize:19,color:"#20352c",fontFamily:"Georgia"}});
+
+const styles = StyleSheet.create({
+  page: {
+    flex: 1,
+    backgroundColor: "#F8F8F3",
+  },
+  content: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 28,
+    paddingVertical: 24,
+  },
+  mark: {
+    width: 54,
+    height: 54,
+    borderRadius: 18,
+    backgroundColor: "#315D48",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  markText: {
+    color: "#FFFFFF",
+    fontSize: 29,
+    fontWeight: "600",
+  },
+  brand: {
+    color: "#315D48",
+    letterSpacing: 5,
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 16,
+  },
+  hero: {
+    marginTop: 48,
+  },
+  title: {
+    color: "#20352C",
+    fontSize: 34,
+    lineHeight: 42,
+    fontFamily: "Georgia",
+  },
+  titleAccent: {
+    color: "#315D48",
+    fontSize: 34,
+    lineHeight: 42,
+    fontFamily: "Georgia",
+  },
+  copy: {
+    color: "#738178",
+    fontSize: 15,
+    lineHeight: 24,
+    marginTop: 18,
+    maxWidth: 330,
+  },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    padding: 22,
+    marginTop: 38,
+    borderWidth: 1,
+    borderColor: "#E4E9E1",
+  },
+  cardMark: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#91A88F",
+    marginBottom: 15,
+  },
+  cardTitle: {
+    color: "#20352C",
+    fontSize: 19,
+    fontFamily: "Georgia",
+  },
+  cardCopy: {
+    color: "#738178",
+    fontSize: 14,
+    lineHeight: 22,
+    marginTop: 10,
+  },
+  footer: {
+    color: "#9AA69C",
+    fontSize: 12,
+    letterSpacing: 1.2,
+    textAlign: "center",
+    marginTop: 34,
+  },
+});
