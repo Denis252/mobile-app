@@ -1,0 +1,1 @@
+{"expo":{"name":"ПУТЬ","slug":"put-path","scheme":"putpath","version":"1.0.0","orientation":"portrait","userInterfaceStyle":"automatic","plugins":["expo-router"],"experiments":{"typedRoutes":true},"ios":{"supportsTablet":true,"bundleIdentifier":"REPLACE_WITH_YOUR_BUNDLE_ID"},"android":{"package":"REPLACE_WITH_YOUR_ANDROID_PACKAGE"}}}
