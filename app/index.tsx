@@ -1,8 +1,18 @@
-import { Link } from "expo-router";
+import { Link, router } from "expo-router";
+import { useEffect } from "react";
+import { getSavedToken } from "../src/lib/auth";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export default function HomeScreen() {
+  useEffect(() => {
+    let active = true;
+    getSavedToken().then((token) => {
+      if (active && token) router.replace("/dashboard");
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
   return (
     <SafeAreaView style={styles.page} edges={["top", "bottom"]}>
       <View style={styles.content}>
