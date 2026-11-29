@@ -94,8 +94,8 @@ export default function DashboardScreen() {
   const totals = useMemo(() => day.meals.reduce((a, m) => ({
     kcal: a.kcal + m.kcal, protein: a.protein + m.protein, fat: a.fat + m.fat, carbs: a.carbs + m.carbs,
   }), { kcal: 0, protein: 0, fat: 0, carbs: 0 }), [day.meals]);
-  const kcalTarget = 2000;
-  const proteinTarget = 100, fatTarget = 70, carbsTarget = 250;
+  // Personal nutrition targets are intentionally not guessed: the current profile API does not provide enough settings to calculate them safely.
+  const kcalTarget: number | null = null;
   const streak = 0;
 
   function addWater(amount: number) {
@@ -166,21 +166,21 @@ export default function DashboardScreen() {
             </View>
 
             <View style={styles.card}>
-              <View style={styles.sectionHeading}><Text style={styles.cardTitle}>🍽 Питание за сегодня</Text><Text style={styles.target}>ориентир {fmt(kcalTarget)} ккал</Text></View>
+              <View style={styles.sectionHeading}><Text style={styles.cardTitle}>🍽 Питание за сегодня</Text><Text style={styles.target}>личный ориентир не задан</Text></View>
               <View style={styles.nutritionLayout}>
                 <View style={styles.ringWrap}>
                   {Array.from({ length: 48 }, (_, i) => {
-                    const active = i / 48 < Math.min(1, totals.kcal / kcalTarget);
+                    const active = false;
                     const colors = [C.leaf500, C.leaf400, C.amber, C.blue];
                     return <View key={i} style={[styles.ringDot, { backgroundColor: active ? colors[Math.floor(i / 12)] : C.paper2, transform: [{ rotate: `${i * 7.5}deg` }, { translateY: -59 }] }]} />;
                   })}
-                  <View style={styles.ringCenter}><Text style={styles.ringNumber}>{fmt(totals.kcal)}</Text><Text style={styles.ringLabel}>ККАЛ</Text><Text style={styles.ringSub}>из {fmt(kcalTarget)}</Text></View>
+                  <View style={styles.ringCenter}><Text style={styles.ringNumber}>{fmt(totals.kcal)}</Text><Text style={styles.ringLabel}>ККАЛ</Text><Text style={styles.ringSub}>ориентир не задан</Text></View>
                 </View>
                 <View style={styles.macros}>
-                  <Macro label="Белки" value={totals.protein} target={proteinTarget} color={C.blue} />
-                  <Macro label="Жиры" value={totals.fat} target={fatTarget} color={C.pink} />
-                  <Macro label="Углеводы" value={totals.carbs} target={carbsTarget} color={C.amber} />
-                  <Macro label="Клетчатка" value={0} target={25} color={C.fiber} />
+                  <Macro label="Белки" value={totals.protein} color={C.blue} />
+                  <Macro label="Жиры" value={totals.fat} color={C.pink} />
+                  <Macro label="Углеводы" value={totals.carbs} color={C.amber} />
+                  <Macro label="Клетчатка" value={0} color={C.fiber} />
                 </View>
               </View>
               {day.meals.length === 0 ? <Text style={styles.helper}>Добавь первый приём пищи — калории и БЖУ появятся здесь.</Text> : <Text style={styles.helper}>Записей сегодня: {day.meals.length}. Значения введены тобой и носят справочный характер.</Text>}
@@ -192,10 +192,10 @@ export default function DashboardScreen() {
 
             <View style={styles.twoCols}>
               <View style={[styles.card, styles.flexCard]}>
-                <View style={styles.sectionHeading}><Text style={styles.cardTitle}>💧 Вода</Text><Text style={styles.waterPercent}>{Math.min(100, Math.round(day.waterMl / 2000 * 100))}%</Text></View>
+                <View style={styles.sectionHeading}><Text style={styles.cardTitle}>💧 Вода</Text><Text style={styles.waterPercent}>сегодня</Text></View>
                 <View style={styles.waterBody}>
-                  <View style={styles.bottle}><View style={[styles.waterFill, { height: `${Math.min(100, day.waterMl / 2000 * 100)}%` }]} /></View>
-                  <View style={styles.waterNumbers}><Text style={styles.waterAmount}>{fmt(day.waterMl)} <Text style={styles.waterUnit}>мл</Text></Text><Text style={styles.helper}>ориентир 2 000 мл</Text></View>
+                  <View style={styles.bottle}><View style={[styles.waterFill, { height: `${Math.min(100, day.waterMl / 2500 * 100)}%` }]} /></View>
+                  <View style={styles.waterNumbers}><Text style={styles.waterAmount}>{fmt(day.waterMl)} <Text style={styles.waterUnit}>мл</Text></Text><Text style={styles.helper}>объём за сегодня</Text></View>
                 </View>
                 <View style={styles.waterButtons}>
                   <Pressable style={styles.waterSmall} onPress={() => addWater(-250)}><Text style={styles.waterSmallText}>−250</Text></Pressable>
@@ -225,7 +225,7 @@ export default function DashboardScreen() {
           <View style={styles.sectionPage}>
             <Text style={styles.kicker}>ДНЕВНИК · СЕГОДНЯ</Text><Text style={styles.sectionTitleLarge}>Питание</Text><Text style={styles.sectionSubtitle}>Записи, калории и состав рациона за сегодня.</Text>
             <View style={styles.card}>
-              <View style={styles.sectionHeading}><Text style={styles.cardTitle}>Итог дня</Text><Text style={styles.target}>{fmt(totals.kcal)} / {fmt(kcalTarget)} ккал</Text></View>
+              <View style={styles.sectionHeading}><Text style={styles.cardTitle}>Итог дня</Text><Text style={styles.target}>{fmt(totals.kcal)} ккал записано</Text></View>
               <Macro label="Белки" value={totals.protein} target={proteinTarget} color={C.blue} />
               <Macro label="Жиры" value={totals.fat} target={fatTarget} color={C.pink} />
               <Macro label="Углеводы" value={totals.carbs} target={carbsTarget} color={C.amber} />
@@ -285,9 +285,9 @@ function TodayHero({ name, goal, onProfile }: { name: string; goal: string; onPr
     <Text style={styles.priority}>Не нужно делать всё идеально. Достаточно одного полезного шага сегодня.</Text>
   </View>;
 }
-function Macro({ label, value, target, color }: { label: string; value: number; target: number; color: string }) {
-  const pct = Math.max(0, Math.min(100, value / target * 100));
-  return <View style={styles.macro}><View style={styles.macroTop}><View style={[styles.dot,{backgroundColor:color}]} /><Text style={styles.macroName}>{label}</Text><Text style={styles.macroValue}>{fmt(value)} / {fmt(target)} г</Text></View><View style={styles.macroTrack}><View style={[styles.macroFill,{width:`${pct}%`,backgroundColor:color}]} /></View></View>;
+function Macro({ label, value, target, color }: { label: string; value: number; target?: number; color: string }) {
+  const pct = target ? Math.max(0, Math.min(100, value / target * 100)) : 0;
+  return <View style={styles.macro}><View style={styles.macroTop}><View style={[styles.dot,{backgroundColor:color}]} /><Text style={styles.macroName}>{label}</Text><Text style={styles.macroValue}>{fmt(value)} г{target ? ` / ${fmt(target)} г` : ""}</Text></View><View style={styles.macroTrack}><View style={[styles.macroFill,{width:`${pct}%`,backgroundColor:color}]} /></View></View>;
 }
 function MoreContent({ onProfile, onLogout }: { onProfile: () => void; onLogout: () => void }) {
   return <View style={styles.sectionPage}><Text style={styles.kicker}>ТВОЁ ПРОСТРАНСТВО</Text><Text style={styles.sectionTitleLarge}>Ещё</Text><Pressable style={styles.menuCard} onPress={onProfile}><Text style={styles.menuIcon}>◉</Text><View style={styles.menuText}><Text style={styles.menuTitle}>Личный профиль</Text><Text style={styles.menuSub}>Данные и твоя цель</Text></View><Text style={styles.chevron}>›</Text></Pressable><Pressable style={styles.menuCard} onPress={onLogout}><Text style={styles.menuIcon}>↪</Text><View style={styles.menuText}><Text style={styles.menuTitle}>Выйти из аккаунта</Text><Text style={styles.menuSub}>Завершить текущий сеанс</Text></View><Text style={styles.chevron}>›</Text></Pressable></View>;
