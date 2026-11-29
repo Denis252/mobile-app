@@ -5,10 +5,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import { ApiError } from "../src/lib/api";
 import { getMyProfile, getSavedToken, logoutAccount, UserProfile } from "../src/lib/auth";
+import { getDailyData, saveDailyData, DailyData } from "../src/lib/daily";
 
 type Tab = "today" | "nutrition" | "progress" | "more";
 type Meal = { id: string; name: string; kcal: number; protein: number; fat: number; carbs: number; meal: string; createdAt: number };
-type DayData = { waterMl: number; mood: string | null; energy: number | null; habits: string[]; meals: Meal[] };
+type DayData = DailyData;
 const C = {
   pine950: "#0B241A", pine900: "#0F2E22", pine800: "#143D2C", pine700: "#1B5138", pine600: "#23684A",
   leaf500: "#5FB56E", leaf400: "#8FD14F", leaf300: "#B4E38A", amber: "#F2A93B",
@@ -61,13 +62,29 @@ export default function DashboardScreen() {
         setProfile(data);
         const key = `putpath_day_${data.id}_${todayKey()}`;
         const saved = await SecureStore.getItemAsync(key);
-        if (active && saved) {
+        let localDay = emptyDay();
+        if (saved) {
           try {
             const parsed = JSON.parse(saved) as Partial<DayData>;
-            setDay({ ...emptyDay(), ...parsed, habits: Array.isArray(parsed.habits) ? parsed.habits : [], meals: Array.isArray(parsed.meals) ? parsed.meals : [] });
-          } catch { setDay(emptyDay()); }
+            localDay = { ...emptyDay(), ...parsed, habits: Array.isArray(parsed.habits) ? parsed.habits : [], meals: Array.isArray(parsed.meals) ? parsed.meals : [] };
+          } catch { localDay = emptyDay(); }
         }
-        if (active) setDataReady(true);
+        let initialDay = localDay;
+        try {
+          const cloud = await getDailyData(token, todayKey());
+          if (cloud.data) {
+            initialDay = { ...emptyDay(), ...cloud.data };
+          } else if (saved) {
+            // Migrate the existing on-device day to the account's cloud record once.
+            await saveDailyData(token, todayKey(), localDay);
+          }
+        } catch {
+          // Keep the locally cached day available when the API is temporarily offline.
+        }
+        if (active) {
+          setDay(initialDay);
+          setDataReady(true);
+        }
       } catch (error) {
         if (!active) return;
         if (error instanceof ApiError && error.status === 401) {
@@ -85,9 +102,24 @@ export default function DashboardScreen() {
 
   useEffect(() => {
     if (!dataReady || !storageKey) return;
-    SecureStore.setItemAsync(storageKey, JSON.stringify(day)).catch(() => {
+    const serialized = JSON.stringify(day);
+    SecureStore.setItemAsync(storageKey, serialized).catch(() => {
       Alert.alert("Не удалось сохранить", "Проверь доступное место на устройстве и попробуй ещё раз.");
     });
+    let cancelled = false;
+    const timeout = setTimeout(async () => {
+      try {
+        const token = await getSavedToken();
+        if (!token || cancelled) return;
+        await saveDailyData(token, todayKey(), day);
+      } catch {
+        // Local save remains available; next launch will retry synchronization.
+      }
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+    };
   }, [day, dataReady, storageKey]);
 
   const firstName = useMemo(() => profile?.name?.trim().split(/\s+/)[0] || "друг", [profile?.name]);
