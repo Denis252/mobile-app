@@ -18,7 +18,7 @@ app.disable("x-powered-by");
 app.use(helmet());
 app.use(cors({
   origin: allowedOrigins?.length ? allowedOrigins : true,
-  methods: ["GET", "POST", "PATCH", "OPTIONS"],
+  methods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
 }));
 app.use(express.json({ limit: "10kb" }));
