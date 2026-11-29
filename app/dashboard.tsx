@@ -87,7 +87,7 @@ function TodayContent({ name, goal, onProfile }: { name: string; goal: string; o
     <>
       <View style={styles.greeting}>
         <View style={styles.greetingText}>
-          <Text style={styles.kicker}>ВОСКРЕСЕНЬЕ · ТВОЙ НОВЫЙ ДЕНЬ</Text>
+          <Text style={styles.kicker}>СЕГОДНЯ · ТВОЙ НОВЫЙ ДЕНЬ</Text>
           <Text style={styles.heading}>Привет, {name}!</Text>
           <Text style={styles.subtitle}>Сегодня — хорошее время сделать что-то для себя.</Text>
         </View>
