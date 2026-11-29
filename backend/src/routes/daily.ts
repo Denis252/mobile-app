@@ -4,7 +4,7 @@ import { db } from "../db";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
-const datePattern = /^\\d{4}-\\d{2}-\\d{2}$/;
+const datePattern = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const daySchema = z.object({
   waterMl: z.number().int().min(0).max(20000),
   mood: z.enum(["good", "normal", "low", "tense"]).nullable(),
