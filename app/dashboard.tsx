@@ -95,7 +95,6 @@ export default function DashboardScreen() {
     kcal: a.kcal + m.kcal, protein: a.protein + m.protein, fat: a.fat + m.fat, carbs: a.carbs + m.carbs,
   }), { kcal: 0, protein: 0, fat: 0, carbs: 0 }), [day.meals]);
   // Personal nutrition targets are intentionally not guessed: the current profile API does not provide enough settings to calculate them safely.
-  const kcalTarget: number | null = null;
   const streak = 0;
 
   function addWater(amount: number) {
@@ -226,9 +225,9 @@ export default function DashboardScreen() {
             <Text style={styles.kicker}>ДНЕВНИК · СЕГОДНЯ</Text><Text style={styles.sectionTitleLarge}>Питание</Text><Text style={styles.sectionSubtitle}>Записи, калории и состав рациона за сегодня.</Text>
             <View style={styles.card}>
               <View style={styles.sectionHeading}><Text style={styles.cardTitle}>Итог дня</Text><Text style={styles.target}>{fmt(totals.kcal)} ккал записано</Text></View>
-              <Macro label="Белки" value={totals.protein} target={proteinTarget} color={C.blue} />
-              <Macro label="Жиры" value={totals.fat} target={fatTarget} color={C.pink} />
-              <Macro label="Углеводы" value={totals.carbs} target={carbsTarget} color={C.amber} />
+              <Macro label="Белки" value={totals.protein} color={C.blue} />
+              <Macro label="Жиры" value={totals.fat} color={C.pink} />
+              <Macro label="Углеводы" value={totals.carbs} color={C.amber} />
             </View>
             <View style={styles.card}>
               <View style={styles.sectionHeading}><Text style={styles.cardTitle}>Приёмы пищи</Text><Pressable onPress={() => setMealOpen(true)}><Text style={styles.addText}>＋ Добавить</Text></Pressable></View>
