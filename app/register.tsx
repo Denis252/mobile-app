@@ -18,7 +18,7 @@ export default function RegisterScreen() {
     setBusy(true);
     try {
       await registerAccount({ name: name.trim(), email: email.trim().toLowerCase(), password });
-      router.replace("/profile");
+      router.replace("/dashboard");
     } catch (error) {
       const message = error instanceof ApiError && error.status === 409
         ? "Аккаунт с такой почтой уже существует."
