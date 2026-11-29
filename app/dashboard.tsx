@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { router } from "expo-router";
-import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "../src/lib/api";
 import { getMyProfile, getSavedToken, logoutAccount, UserProfile } from "../src/lib/auth";
 
@@ -185,13 +186,13 @@ function NavItem({ icon, label, active, onPress }: { icon: string; label: string
 const styles = StyleSheet.create({
   loading: { flex: 1, backgroundColor: palette.bg, alignItems: "center", justifyContent: "center" },
   page: { flex: 1, backgroundColor: palette.bg },
-  topbar: { paddingHorizontal: 22, paddingTop: 8, paddingBottom: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  topbar: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   brand: { color: "#143D2C", fontFamily: "Georgia", fontSize: 22, fontWeight: "800", letterSpacing: 0.5 },
   infinity: { color: palette.blue, letterSpacing: 0 },
   eyebrow: { color: palette.muted, fontSize: 8, letterSpacing: 2.2, marginTop: 4, fontWeight: "700" },
   avatarButton: { width: 42, height: 42, borderRadius: 16, backgroundColor: "#E4EEFB", borderWidth: 1, borderColor: "#CFE1C2", alignItems: "center", justifyContent: "center" },
   avatarText: { color: palette.blue, fontWeight: "800", fontSize: 17 },
-  scroll: { paddingHorizontal: 20, paddingBottom: 26 },
+  scroll: { paddingHorizontal: 20, paddingBottom: 44 },
   greeting: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8, marginBottom: 20 },
   greetingText: { flex: 1, paddingRight: 8 },
   kicker: { color: palette.aqua, fontSize: 9, letterSpacing: 1.6, fontWeight: "800", marginBottom: 8 },
