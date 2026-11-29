@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import authRoutes from "./routes/auth";
 import userRoutes from "./routes/users";
+import dailyRoutes from "./routes/daily";
 import { db } from "./db";
 
 export const app = express();
@@ -41,6 +42,7 @@ app.get("/api/health", async (_req, res) => {
 
 app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/daily", dailyRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ message: "Маршрут не найден." });
