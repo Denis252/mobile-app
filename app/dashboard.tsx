@@ -97,7 +97,7 @@ function TodayContent({ name, goal, mood, energy, onMood, onEnergy, onProfile }:
           <Text style={styles.reasonQuote}>«</Text>
           <View style={styles.reasonBody}>
             <Text style={styles.reasonLabel}>ЧТО ДЛЯ ТЕБЯ ВАЖНО</Text>
-            <Text style={styles.reasonText} numberOfLines={1}>{goal}</Text>
+            <Text style={styles.reasonText} numberOfLines={2}>{goal}</Text>
           </View>
           <Text style={styles.edit}>✎</Text>
         </Pressable>
@@ -185,7 +185,7 @@ function NavItem({ icon, label, active, onPress }: { icon: string; label: string
 const styles = StyleSheet.create({
   loading: { flex: 1, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   page: { flex: 1, backgroundColor: C.paper },
-  topbar: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 40, paddingTop: 25, paddingBottom: 13, borderBottomWidth: 1, borderBottomColor: "#E8E0CE" },
+  topbar: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20, paddingTop: 25, paddingBottom: 13, borderBottomWidth: 1, borderBottomColor: "#E8E0CE" },
   logo: { color: C.pine800, fontFamily: "Georgia", fontSize: 24, fontWeight: "800" },
   leaf: { fontSize: 21 },
   menuButton: { width: 43, height: 43, borderRadius: 13, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center" },
@@ -196,25 +196,25 @@ const styles = StyleSheet.create({
   mute: { width: 43, height: 43, borderRadius: 13, backgroundColor: C.paper2, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center" },
   muteGlyph: { fontSize: 19 },
   scroll: { paddingHorizontal: 12, paddingTop: 18, paddingBottom: 28, gap: 14 },
-  hero: { backgroundColor: C.pine800, borderRadius: 26, padding: 20, paddingBottom: 17, overflow: "hidden", borderWidth: 1, borderColor: "rgba(143,209,79,0.22)" },
+  hero: { backgroundColor: C.pine800, borderRadius: 26, padding: 18, paddingBottom: 15, overflow: "hidden", borderWidth: 1, borderColor: "rgba(143,209,79,0.22)" },
   hello: { color: "#EAF3E6", fontFamily: "Georgia", fontSize: 27, lineHeight: 34, fontWeight: "700" },
   helloName: { color: C.leaf300, fontStyle: "italic" },
   date: { color: "#9DB4A6", fontSize: 11, fontWeight: "600", marginTop: 4, textTransform: "capitalize" },
-  reason: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginTop: 13, padding: 11, borderRadius: 15, backgroundColor: "rgba(255,253,248,0.07)", borderWidth: 1, borderColor: "rgba(180,227,138,0.25)" },
+  reason: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginTop: 11, padding: 10, borderRadius: 15, backgroundColor: "rgba(255,253,248,0.07)", borderWidth: 1, borderColor: "rgba(180,227,138,0.25)" },
   reasonQuote: { color: C.amber, fontFamily: "Georgia", fontSize: 30, lineHeight: 27, fontWeight: "700" },
   reasonBody: { flex: 1 },
   reasonLabel: { color: C.amber, fontSize: 11, fontWeight: "800", letterSpacing: 0.6, marginBottom: 4 },
-  reasonText: { color: "#EAF3E6", fontSize: 13, lineHeight: 19 },
+  reasonText: { color: "#EAF3E6", fontSize: 12, lineHeight: 17 },
   edit: { color: "#9DB4A6", fontSize: 17 },
-  priority: { color: "#C9DCC3", fontSize: 12, lineHeight: 17, fontWeight: "600", marginTop: 12 },
-  checkin: { backgroundColor: C.card, borderRadius: 23, padding: 13, borderWidth: 1, borderColor: C.line },
+  priority: { color: "#C9DCC3", fontSize: 12, lineHeight: 17, fontWeight: "600", marginTop: 10 },
+  checkin: { backgroundColor: C.card, borderRadius: 23, padding: 12, borderWidth: 1, borderColor: C.line },
   checkinHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" },
   checkinTitle: { color: C.pine800, fontSize: 16, fontWeight: "800" },
   checkinHint: { color: C.faint, fontSize: 11, flex: 1 },
   moods: { flexDirection: "row", gap: 7 },
-  moodButton: { flex: 1, minHeight: 52, borderRadius: 13, backgroundColor: C.paper, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center", paddingVertical: 7, paddingHorizontal: 2 },
+  moodButton: { flex: 1, minHeight: 46, borderRadius: 13, backgroundColor: C.paper, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center", paddingVertical: 7, paddingHorizontal: 2 },
   moodSelected: { backgroundColor: "#E4EEE5", borderColor: C.pine600, borderWidth: 1.5 },
-  moodEmoji: { fontSize: 23, marginBottom: 4 },
+  moodEmoji: { fontSize: 21, marginBottom: 3 },
   moodLabel: { color: C.muted, fontSize: 9, fontWeight: "700" },
   selectedText: { color: C.pine800 },
   energyRow: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 13 },
