@@ -13,3 +13,5 @@ web-build/
 
 expo-env.d.ts
 # @end expo-cli
+# Backend local files
+backend/.env

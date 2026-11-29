@@ -1,19 +1,30 @@
+
 import { Pool } from "pg";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const connectionString = process.env.DATABASE_URL;
 
 if (!connectionString) {
-  throw new Error("DATABASE_URL is not configured. Copy backend/.env.example to backend/.env and set it.");
+  throw new Error("DATABASE_URL is not configured");
 }
+
+const ca = readFileSync(
+  resolve(process.cwd(), "prod-ca-2021.crt"),
+  "utf8"
+);
 
 export const db = new Pool({
   connectionString,
-  ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined,
+  ssl: {
+    ca,
+    rejectUnauthorized: true,
+  },
   max: 10,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
 });
 
 db.on("error", (error) => {
-  console.error("Unexpected PostgreSQL pool error:", error.message);
+  console.error("Unexpected database error:", error);
 });
