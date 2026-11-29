@@ -17,7 +17,7 @@ export default function LoginScreen() {
     setBusy(true);
     try {
       await loginAccount({ email: email.trim().toLowerCase(), password });
-      router.replace("/profile");
+      router.replace("/dashboard");
     } catch (error) {
       const message = error instanceof ApiError && error.status === 401
         ? "Неверная почта или пароль."
