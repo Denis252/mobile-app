@@ -186,7 +186,7 @@ function NavItem({ icon, label, active, onPress }: { icon: string; label: string
 const styles = StyleSheet.create({
   loading: { flex: 1, backgroundColor: palette.bg, alignItems: "center", justifyContent: "center" },
   page: { flex: 1, backgroundColor: palette.bg },
-  topbar: { paddingHorizontal: 22, paddingTop: 42, paddingBottom: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  topbar: { paddingHorizontal: 22, paddingTop: 8, paddingBottom: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   brand: { color: "#143D2C", fontFamily: "Georgia", fontSize: 22, fontWeight: "800", letterSpacing: 0.5 },
   infinity: { color: palette.blue, letterSpacing: 0 },
   eyebrow: { color: palette.muted, fontSize: 8, letterSpacing: 2.2, marginTop: 4, fontWeight: "700" },
