@@ -48,7 +48,7 @@ export default function DashboardScreen() {
     return () => { active = false; };
   }, []);
 
-  const firstName = useMemo(() => profile?.name?.trim().split(/\\s+/)[0] || "друг", [profile?.name]);
+  const firstName = useMemo(() => profile?.name?.trim().split(/\s+/)[0] || "друг", [profile?.name]);
 
   if (loading) {
     return <SafeAreaView style={styles.loading}><ActivityIndicator color={palette.blue} size="large" /></SafeAreaView>;
