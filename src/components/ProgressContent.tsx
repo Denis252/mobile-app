@@ -225,7 +225,7 @@ export default function ProgressContent({ history, profileWeight }: Props) {
     </View>
     <View style={s.card}>
       <View style={s.cardHead}><Text style={s.cardTitle}>🏆 Маленькие победы</Text><Text style={s.muted}>{unlocked}/{achievementItems.length}</Text></View>
-      {achievementItems.map(a=><View key={a.title} style={s.achievement}><View style={s.achievementTop}><Text style={s.achievementName}>{a.emoji} {a.title}</Text><Text style={s.muted}>{a.value>=a.goal?"ОТКРЫТО":"В ПУТИ"}</Text></View><Text style={s.hint}>{a.detail}</Text><View style={s.track}><View style={[s.fill,{width:`${Math.min(100,a.value/a.goal*100)}%`]}/></View><Text style={s.hint}>{fmt(Math.min(a.value,a.goal))} / {fmt(a.goal)}</Text></View>)}
+      {achievementItems.map(a=><View key={a.title} style={s.achievement}><View style={s.achievementTop}><Text style={s.achievementName}>{a.emoji} {a.title}</Text><Text style={s.muted}>{a.value>=a.goal?"ОТКРЫТО":"В ПУТИ"}</Text></View><Text style={s.hint}>{a.detail}</Text><View style={s.track}><View style={[s.fill,{width:`${Math.min(100,a.value/a.goal*100)}%`}]}/></View><Text style={s.hint}>{fmt(Math.min(a.value,a.goal))} / {fmt(a.goal)}</Text></View>)}
     </View>
     <View style={s.card}>
       <View style={s.cardHead}><Text style={s.cardTitle}>🌟 Личные победы</Text><Text style={s.muted}>{notes.length}</Text></View>
