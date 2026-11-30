@@ -9,11 +9,17 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-image-picker",
       [
         "expo-sensors",
         {
           "motionPermission": "ПУТЬ использует данные движения для подсчёта шагов."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ПУТЬ использует доступ к фото для журнала прогресса.",
+          "microphonePermission": false
         }
       ]
     ],
