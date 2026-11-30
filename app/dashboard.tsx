@@ -417,9 +417,6 @@ function Macro({ label, value, target, color }: { label: string; value: number; 
   const pct = target ? Math.max(0, Math.min(100, value / target * 100)) : 0;
   return <View style={styles.macro}><View style={styles.macroTop}><View style={[styles.dot,{backgroundColor:color}]} /><Text style={styles.macroName}>{label}</Text><Text style={styles.macroValue}>{fmt(value)} г{target ? ` / ${fmt(target)} г` : ""}</Text></View><View style={styles.macroTrack}><View style={[styles.macroFill,{width:`${pct}%`,backgroundColor:color}]} /></View></View>;
 }
-function MoreContent({ onProfile, onLogout }: { onProfile: () => void; onLogout: () => void }) {
-  return <View style={styles.sectionPage}><Text style={styles.kicker}>ТВОЁ ПРОСТРАНСТВО</Text><Text style={styles.sectionTitleLarge}>Ещё</Text><Pressable style={styles.menuCard} onPress={onProfile}><Text style={styles.menuIcon}>◉</Text><View style={styles.menuText}><Text style={styles.menuTitle}>Личный профиль</Text><Text style={styles.menuSub}>Данные и твоя цель</Text></View><Text style={styles.chevron}>›</Text></Pressable><Pressable style={styles.menuCard} onPress={onLogout}><Text style={styles.menuIcon}>↪</Text><View style={styles.menuText}><Text style={styles.menuTitle}>Выйти из аккаунта</Text><Text style={styles.menuSub}>Завершить текущий сеанс</Text></View><Text style={styles.chevron}>›</Text></Pressable></View>;
-}
 function NavItem({ icon, label, active, onPress }: { icon: string; label: string; active: boolean; onPress: () => void }) {
   return <Pressable onPress={onPress} style={styles.navItem}><View style={[styles.navIconWrap, active && styles.navIconActive]}><Text style={styles.navIcon}>{icon}</Text></View><Text style={[styles.navLabel, active && styles.navLabelActive]}>{label}</Text></Pressable>;
 }
