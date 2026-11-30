@@ -19,6 +19,11 @@ const daySchema = z.object({
     carbs: z.number().finite().min(0).max(500),
     meal: z.enum(["Завтрак", "Обед", "Ужин", "Перекус"]),
     createdAt: z.number().int().positive(),
+    foodId: z.string().max(80).optional(),
+    brand: z.string().max(120).optional(),
+    grams: z.number().finite().min(0).max(10000).optional(),
+    unit: z.string().max(12).optional(),
+    fiber: z.number().finite().min(0).max(500).optional(),
   })).max(100),
 });
 
