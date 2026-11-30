@@ -4,7 +4,7 @@ import { db } from "../db";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
-const datePattern = /^\\d{4}-\\d{2}-\\d{2}$/;
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const weightSchema = z.object({
   date: z.string().regex(datePattern),
   kg: z.number().finite().min(20).max(500),
@@ -18,7 +18,7 @@ const noteSchema = z.object({
 const photoSchema = z.object({
   id: z.string().min(1).max(80),
   date: z.string().regex(datePattern),
-  dataUrl: z.string().startsWith("data:image/").max(1_200_000),
+  dataUrl: z.string().regex(/^data:image\\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).max(1_200_000),
   weightKg: z.number().finite().min(20).max(500).nullable().optional(),
 });
 const progressSchema = z.object({
