@@ -96,12 +96,14 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   }
   function selectFood(food: FoodRecord | CustomFood) {
     setSelected(food);
-    setAmount("100");
+    setAmount("pieceGrams" in food && food.pieceGrams ? "1" : "100");
   }
   function addSelected() {
     if (!selected) return;
-    const grams = parse(amount);
-    if (!Number.isFinite(grams) || grams <= 0 || grams > 10000) { Alert.alert("Проверь порцию","Укажи количество от 1 до 10 000 г."); return; }
+    const quantity = parse(amount);
+    const pieceGrams = "pieceGrams" in selected ? selected.pieceGrams : null;
+    const grams = pieceGrams ? quantity * pieceGrams : quantity;
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > (pieceGrams ? 500 : 10000)) { Alert.alert("Проверь порцию","Укажи корректное количество продукта."); return; }
     const meal: DailyMeal = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2,7)}`,
       name: selected.name, foodId: "brand" in selected ? selected.id : `my:${selected.id}`,
@@ -200,9 +202,9 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
           {selected&&<View>
             <Text style={s.selectedName}>{selected.name}</Text>
             <Text style={s.hint}>Пищевая ценность на 100 г: {fmt(selected.kcal)} ккал · Б {fmt(selected.protein)} · Ж {fmt(selected.fat)} · У {fmt(selected.carbs)}</Text>
-            <Text style={s.fieldLabel}>Количество, граммы</Text><TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={s.input}/>
+            <Text style={s.fieldLabel}>Количество, {"pieceGrams" in selected && selected.pieceGrams ? (selected.pieceName || "шт.") : "г"}</Text><TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={s.input}/>
             <Text style={s.fieldLabel}>Приём пищи</Text><View style={s.modeRow}>{mealTypes.map(t=><Pressable key={t} onPress={()=>setMealType(t)} style={[s.mode,mealType===t&&s.modeOn]}><Text style={[s.modeText,mealType===t&&s.modeTextOn]}>{t}</Text></Pressable>)}</View>
-            <Text style={s.preview}>{Number.isFinite(parse(amount))&&parse(amount)>0?fmt(selected.kcal*parse(amount)/100):"—"} ккал · порция {amount||"0"} г</Text>
+            <Text style={s.preview}>{Number.isFinite(parse(amount))&&parse(amount)>0?fmt(selected.kcal*(("pieceGrams" in selected&&selected.pieceGrams?parse(amount)*selected.pieceGrams:parse(amount))/100)):"—"} ккал · порция {amount||"0"} {"pieceGrams" in selected && selected.pieceGrams ? (selected.pieceName || "шт.") : "г"}</Text>
             <Pressable style={s.primary} onPress={addSelected}><Text style={s.primaryText}>Добавить в дневник</Text></Pressable>
             <Pressable style={s.back} onPress={()=>setSelected(null)}><Text style={s.link}>← Вернуться к каталогу</Text></Pressable>
           </View>}
