@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import type { Dispatch, SetStateAction } from "react";
-import { AppData, emptyAppData } from "../lib/appData";
+import { AppData, emptyAppData, saveAppData } from "../lib/appData";
+import { getSavedToken } from "../lib/auth";
+import { getDailyRange, saveDailyData } from "../lib/daily";
+import { getProgress, saveProgress } from "../lib/progress";
 import { BUDGET_RECIPES, BudgetRecipe } from "../lib/budgetRecipes";
 import { DailyData, DailyMeal } from "../lib/daily";
 
@@ -87,25 +90,42 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
     onChange(p=>({...p,customHabits:[...p.customHabits,{id:id(),label:habitLabel.trim(),emoji:habitEmoji.trim()||"🌿"}]}));setHabitLabel("");
   }
   async function exportBackup(){
-    const payload={app:"ПУТЬ",version:1,createdAt:new Date().toISOString(),appData:data,today:day};
-    try{await Share.share({title:"Резервная копия ПУТЬ",message:JSON.stringify(payload,null,2)});}
-    catch{Alert.alert("Не удалось поделиться","Попробуй ещё раз.");}
+    try{
+      const token=await getSavedToken();if(!token)throw new Error("Войди в аккаунт снова.");
+      const [daily,progress]=await Promise.all([getDailyRange(token,"2000-01-01",todayKey()),getProgress(token)]);
+      const payload={app:"ПУТЬ",version:2,createdAt:new Date().toISOString(),appData:data,dailyEntries:daily.entries,progressData:progress.data};
+      await Share.share({title:"Резервная копия ПУТЬ",message:JSON.stringify(payload)});
+    }catch(e){Alert.alert("Не удалось создать копию",e instanceof Error?e.message:"Проверь интернет и попробуй ещё раз.");}
   }
   async function exportCsv(){
-    const rows=[["Дата","Приём","Продукт","Граммы","Ккал","Белки","Жиры","Углеводы","Клетчатка"],[new Date().toLocaleDateString("ru-RU"),"","","","","","","",""]];
-    for(const m of day.meals)rows.push([new Date().toLocaleDateString("ru-RU"),m.meal,m.name,String(m.grams||""),String(m.kcal),String(m.protein),String(m.fat),String(m.carbs),String(m.fiber||0)]);
-    const csv=rows.map(row=>row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\n");
-    try{await Share.share({title:"Дневник питания CSV",message:csv});}catch{}
+    try{
+      const token=await getSavedToken();if(!token)throw new Error("Войди в аккаунт снова.");
+      const daily=await getDailyRange(token,"2000-01-01",todayKey());
+      const rows=[["Дата","Приём","Продукт","Граммы","Ккал","Белки","Жиры","Углеводы","Клетчатка"]];
+      for(const entry of daily.entries)for(const m of entry.data.meals)rows.push([entry.date,m.meal,m.name,String(m.grams||""),String(m.kcal),String(m.protein),String(m.fat),String(m.carbs),String(m.fiber||0)]);
+      const csv=rows.map(row=>row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\\n");
+      await Share.share({title:"Дневник питания CSV",message:csv});
+    }catch(e){Alert.alert("Не удалось экспортировать",e instanceof Error?e.message:"Проверь интернет.");}
   }
-  function importBackup(){
+  async function importBackup(){
     try{
       const parsed=JSON.parse(backupText);
       const next=parsed.appData||parsed;
       if(!next||!Array.isArray(next.goals)||!Array.isArray(next.shoppingList)||!next.settings)throw new Error("Формат файла не распознан.");
-      onChange({...emptyAppData(),...next});
-      if(parsed.today&&Array.isArray(parsed.today.meals))onDayChange({...parsed.today});
-      setBackupText("");Alert.alert("Восстановлено","Настройки, цели и список покупок загружены.");
-    }catch(e){Alert.alert("Не удалось восстановить",e instanceof Error?e.message:"Проверь JSON.");}
+      const merged={...emptyAppData(),...next};
+      const token=await getSavedToken();if(!token)throw new Error("Войди в аккаунт снова.");
+      onChange(merged);
+      await saveAppData(token,merged);
+      if(Array.isArray(parsed.dailyEntries)){
+        for(const entry of parsed.dailyEntries){
+          if(entry?.date&&entry?.data)await saveDailyData(token,entry.date,entry.data);
+        }
+        const todayEntry=parsed.dailyEntries.find((x:any)=>x.date===todayKey());
+        if(todayEntry?.data)onDayChange({...todayEntry.data});
+      }else if(parsed.today&&Array.isArray(parsed.today.meals)){onDayChange({...parsed.today});}
+      if(parsed.progressData)await saveProgress(token,parsed.progressData);
+      setBackupText("");Alert.alert("Восстановлено","Настройки, дневник, прогресс и список покупок загружены.");
+    }catch(e){Alert.alert("Не удалось восстановить",e instanceof Error?e.message:"Проверь JSON и подключение.");}
   }
   function askCoach(){
     const q=coachText.trim().toLocaleLowerCase("ru");if(!q)return;
