@@ -112,6 +112,7 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
   }
   function addHabit(){
     if(!habitLabel.trim())return;
+    if(data.customHabits.length>=30){Alert.alert("Лимит привычек","Можно добавить до 30 собственных привычек.");return;}
     onChange(p=>({...p,customHabits:[...p.customHabits,{id:id(),label:habitLabel.trim(),emoji:habitEmoji.trim()||"🌿"}]}));setHabitLabel("");
   }
   async function exportBackup(){
