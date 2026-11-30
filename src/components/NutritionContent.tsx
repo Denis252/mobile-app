@@ -62,11 +62,11 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
         if(result.data)initial={...empty(),...result.data};
         else if(localRaw)await saveDailyData(token,date,initial);
       }catch(error){if(!localRaw)throw error;}
-      if (active) setHistorical(initial);
+      if (active) { setHistorical(initial); loadedOk=true; }
     })().catch(error => {
       if (active) Alert.alert("Не удалось загрузить день", error instanceof Error ? error.message : "Проверь интернет.");
     }).finally(() => {
-      if (active) { setHistoricalReady(true); setBusy(false); }
+      if (active) { setHistoricalReady(loadedOk); setBusy(false); }
     });
     return () => { active = false; };
   }, [date, isToday, profileId]);
@@ -141,9 +141,14 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     setBusy(true);
     try {
       const token=await getSavedToken(); if(!token) throw new Error("Нет активной сессии.");
-      const result=await getDailyData(token,previous);
-      if(!result.data){Alert.alert("Нет записей","За предыдущий день записей не найдено.");return;}
-      updateCurrent({...empty(),...result.data,meals:result.data.meals.map(m=>({...m,id:`${Date.now()}-${m.id}`,createdAt:Date.now()}))});
+      let previousData:DailyData|null=null;
+      try{const result=await getDailyData(token,previous);previousData=result.data;}catch{}
+      if(!previousData){
+        const local=await SecureStore.getItemAsync(`putpath_day_${profileId}_${previous}`);
+        if(local){try{previousData=JSON.parse(local) as DailyData;}catch{}}
+      }
+      if(!previousData){Alert.alert("Нет записей","За предыдущий день записей не найдено.");return;}
+      updateCurrent({...empty(),...previousData,meals:previousData.meals.map(m=>({...m,id:`${Date.now()}-${m.id}`,createdAt:Date.now()}))});
       Alert.alert("Скопировано","Записи питания предыдущего дня добавлены в выбранный день.");
     } catch(e) { Alert.alert("Не удалось скопировать",e instanceof Error?e.message:"Проверь интернет."); }
     finally { setBusy(false); }
