@@ -7,6 +7,7 @@ import { ApiError } from "../src/lib/api";
 import { getMyProfile, getSavedToken, logoutAccount, UserProfile } from "../src/lib/auth";
 import { getDailyData, getDailyRange, saveDailyData, DailyData } from "../src/lib/daily";
 import ProgressContent from "../src/components/ProgressContent";
+import NutritionContent from "../src/components/NutritionContent";
 
 type Tab = "today" | "nutrition" | "progress" | "more";
 type Meal = { id: string; name: string; kcal: number; protein: number; fat: number; carbs: number; meal: string; createdAt: number };
@@ -58,6 +59,7 @@ export default function DashboardScreen() {
   const [mealFat, setMealFat] = useState("");
   const [mealCarbs, setMealCarbs] = useState("");
   const [mealType, setMealType] = useState("Обед");
+  const [tipIndex, setTipIndex] = useState(0);
 
   const historyDates = useMemo(() => Array.from({ length: 7 }, (_, i) => dateOffset(i - 6)), []);
   const historyFrom = "2000-01-01";
@@ -255,7 +257,7 @@ export default function DashboardScreen() {
                   <Macro label="Белки" value={totals.protein} color={C.blue} />
                   <Macro label="Жиры" value={totals.fat} color={C.pink} />
                   <Macro label="Углеводы" value={totals.carbs} color={C.amber} />
-                  <Macro label="Клетчатка" value={0} color={C.fiber} />
+                  <Macro label="Клетчатка" value={totals.fiber} color={C.fiber} />
                 </View>
               </View>
               {day.meals.length === 0 ? <Text style={styles.helper}>Добавь первый приём пищи — калории и БЖУ появятся здесь.</Text> : <Text style={styles.helper}>Записей сегодня: {day.meals.length}. Значения введены тобой и носят справочный характер.</Text>}
@@ -292,7 +294,7 @@ export default function DashboardScreen() {
                 <View style={styles.habitTrack}><View style={[styles.habitTrackFill, { width: `${day.habits.length / habitDefaults.length * 100}%` }]} /></View>
               </View>
             </View>
-            <View style={styles.tipCard}><Text style={styles.tipTitle}>💡 Маленькое напоминание</Text><Text style={styles.tipText}>Не нужно наверстывать пропущенное. Выбери один посильный шаг и продолжай в своём темпе.</Text></View>
+            <View style={styles.tipCard}><View style={styles.sectionHeading}><Text style={styles.tipTitle}>💡 Подсказка дня</Text><Pressable onPress={() => setTipIndex(i => i + 1)}><Text style={styles.addText}>Другой совет ↻</Text></Pressable></View><Text style={styles.tipText}>{["Белок в каждом приёме пищи помогает дольше сохранять сытость.","Стакан воды и короткая пауза помогают прислушаться к жажде и голоду.","Половина тарелки из овощей добавляет объём и разнообразие.","Смотри на привычки в динамике, а не требуй от себя идеального дня.","Не нужно наверстывать пропущенное. Выбери один посильный шаг и продолжай в своём темпе.","Готовь часть продуктов заранее — так проще собрать спокойный приём пищи."][tipIndex % 6]}</Text></View>
           </>
         )}
 
