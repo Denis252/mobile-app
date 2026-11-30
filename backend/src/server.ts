@@ -13,6 +13,12 @@ async function start() {
     PRIMARY KEY (user_id, entry_date)
   )`);
 
+  await db.query(`CREATE TABLE IF NOT EXISTS user_app_data (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    app_data JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+
   await db.query(`CREATE TABLE IF NOT EXISTS user_progress (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     progress_data JSONB NOT NULL,
