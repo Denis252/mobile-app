@@ -60,7 +60,7 @@ export default function DashboardScreen() {
   const [mealType, setMealType] = useState("Обед");
 
   const historyDates = useMemo(() => Array.from({ length: 7 }, (_, i) => dateOffset(i - 6)), []);
-  const historyFrom = dateOffset(-364);
+  const historyFrom = "2000-01-01";
   const selectedHistory = history[selectedHistoryDate] || emptyDay();
   const historyTotals = useMemo(() => historyDates.reduce((acc, key) => {
     const item = history[key];
