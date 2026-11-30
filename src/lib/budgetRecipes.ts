@@ -4,7 +4,7 @@ import foods from "../data/budgetFoodBase.json";
 type Ingredient = [string, number];
 type Seed = { name: string; emoji: string; category: string; meal: string; minutes: number; cost: number; base: Ingredient[]; variants: [string, Ingredient[]][]; steps: string[] };
 type IngredientInfo = { name: string; emoji: string; category: string; kcal: number; protein: number; fat: number; carbs: number; fiber: number };
-const foodMap = foods as Record<string, IngredientInfo>;
+const foodMap = foods as unknown as Record<string, IngredientInfo>;
 
 export type BudgetRecipe = {
   id: string; name: string; emoji: string; category: string; meal: string; minutes: number;
@@ -12,7 +12,7 @@ export type BudgetRecipe = {
   kcal: number; protein: number; fat: number; carbs: number; fiber: number; steps: string[];
 };
 
-export const BUDGET_RECIPES: BudgetRecipe[] = (seeds as Seed[]).flatMap((seed, si) =>
+export const BUDGET_RECIPES: BudgetRecipe[] = (seeds as unknown as Seed[]).flatMap((seed, si) =>
   seed.variants.map(([variantName, extra], vi) => {
     const amounts = new Map<string, number>();
     [...seed.base, ...extra].forEach(([id, amount]) => amounts.set(id, (amounts.get(id) || 0) + amount));
