@@ -147,7 +147,7 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   async function addPhoto(){
     const permission=await ImagePicker.requestMediaLibraryPermissionsAsync();
     if(!permission.granted){Alert.alert("Нужен доступ к фото","Разреши доступ к медиатеке, чтобы добавить снимок.");return;}
-    const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],allowsEditing:true,quality:0.35,base64:true});
+    const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],allowsEditing:true,preferredAssetRepresentationMode:ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,quality:0.35,base64:true});
     if(result.canceled||!result.assets[0]?.base64)return;
     const asset=result.assets[0], dataUrl=`data:${asset.mimeType||"image/jpeg"};base64,${asset.base64}`;
     if(dataUrl.length>1_200_000){Alert.alert("Фото слишком большое","Выбери другое фото или уменьши его размер.");return;}
