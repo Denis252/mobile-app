@@ -5,7 +5,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import { ApiError } from "../src/lib/api";
 import { getMyProfile, getSavedToken, logoutAccount, UserProfile } from "../src/lib/auth";
-import { getDailyData, saveDailyData, DailyData } from "../src/lib/daily";
+import { getDailyData, getDailyRange, saveDailyData, DailyData } from "../src/lib/daily";
+import ProgressContent from "../src/components/ProgressContent";
 
 type Tab = "today" | "nutrition" | "progress" | "more";
 type Meal = { id: string; name: string; kcal: number; protein: number; fat: number; carbs: number; meal: string; createdAt: number };
@@ -59,6 +60,7 @@ export default function DashboardScreen() {
   const [mealType, setMealType] = useState("Обед");
 
   const historyDates = useMemo(() => Array.from({ length: 7 }, (_, i) => dateOffset(i - 6)), []);
+  const historyFrom = dateOffset(-364);
   const selectedHistory = history[selectedHistoryDate] || emptyDay();
   const historyTotals = useMemo(() => historyDates.reduce((acc, key) => {
     const item = history[key];
@@ -128,21 +130,19 @@ export default function DashboardScreen() {
     (async () => {
       const token = await getSavedToken();
       if (!token) { if (active) setHistoryLoading(false); return; }
-      const entries = await Promise.all(historyDates.map(async key => {
-        try {
-          const result = await getDailyData(token, key);
-          return [key, result.data ? { ...emptyDay(), ...result.data } : null] as const;
-        } catch { return [key, null] as const; }
-      }));
-      if (active) {
-        const next: Record<string, DayData> = {};
-        for (const [key, value] of entries) if (value) next[key] = value;
-        setHistory(next);
-        setHistoryLoading(false);
+      try {
+        const result = await getDailyRange(token, historyFrom, todayKey());
+        if (active) {
+          const next: Record<string, DayData> = {};
+          for (const entry of result.entries) next[entry.date] = { ...emptyDay(), ...entry.data };
+          setHistory(next);
+        }
+      } finally {
+        if (active) setHistoryLoading(false);
       }
     })().catch(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
-  }, [tab, historyDates]);
+  }, [tab, historyFrom]);
 
   useEffect(() => {
     if (!dataReady || !storageKey) return;
@@ -311,59 +311,7 @@ export default function DashboardScreen() {
             </View>
           </View>
         )}
-        {tab === "progress" && (
-          <View style={styles.sectionPage}>
-            <Text style={styles.kicker}>ТВОЙ ПУТЬ</Text>
-            <Text style={styles.sectionTitleLarge}>Прогресс</Text>
-            <Text style={styles.sectionSubtitle}>Смотри на свои маленькие шаги — день за днём.</Text>
-            <View style={styles.card}>
-              <View style={styles.sectionHeading}><Text style={styles.cardTitle}>Последние 7 дней</Text><Text style={styles.target}>{historyTotals.days} дн. с записями</Text></View>
-              <View style={styles.historyDays}>
-                {historyDates.map(key => {
-                  const active = selectedHistoryDate === key;
-                  return <Pressable key={key} onPress={() => setSelectedHistoryDate(key)} style={[styles.historyDay, active && styles.historyDayActive]}>
-                    <Text style={[styles.historyDayName, active && styles.historyDayTextActive]}>{new Date(`${key}T12:00:00`).toLocaleDateString("ru-RU", { weekday: "short" })}</Text>
-                    <Text style={[styles.historyDayNumber, active && styles.historyDayTextActive]}>{Number(key.slice(-2))}</Text>
-                    <View style={[styles.historyDot, history[key] && styles.historyDotOn]} />
-                  </Pressable>;
-                })}
-              </View>
-              {historyLoading && <View style={styles.historyLoading}><ActivityIndicator size="small" color={C.pine600} /><Text style={styles.helper}>Загружаем историю…</Text></View>}
-              <Text style={styles.historySelectedTitle}>{selectedHistoryDate === todayKey() ? "Сегодня" : new Date(`${selectedHistoryDate}T12:00:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", weekday: "long" })}</Text>
-              {!history[selectedHistoryDate] && !historyLoading ? <Text style={styles.helper}>За этот день пока нет сохранённых записей.</Text> : (
-                <View style={styles.historyMetrics}>
-                  <View style={styles.historyMetric}><Text style={styles.historyMetricValue}>{fmt(selectedHistory.waterMl)} мл</Text><Text style={styles.helper}>вода</Text></View>
-                  <View style={styles.historyMetric}><Text style={styles.historyMetricValue}>{selectedHistory.habits.length}/{habitDefaults.length}</Text><Text style={styles.helper}>привычки</Text></View>
-                  <View style={styles.historyMetric}><Text style={styles.historyMetricValue}>{fmt(selectedHistory.meals.reduce((a,m) => a + m.kcal, 0))}</Text><Text style={styles.helper}>ккал</Text></View>
-                </View>
-              )}
-              <View style={styles.historyDetail}>
-                <Text style={styles.historyDetailLabel}>Самочувствие</Text><Text style={styles.historyDetailValue}>{moodLabel(selectedHistory.mood)}{selectedHistory.energy ? ` · энергия ${selectedHistory.energy}/5` : ""}</Text>
-                <Text style={styles.historyDetailLabel}>Привычки</Text><Text style={styles.historyDetailValue}>{selectedHistory.habits.length ? selectedHistory.habits.map(id => habitDefaults.find(h => h.id === id)?.label || id).join(", ") : "Пока не отмечены"}</Text>
-                <Text style={styles.historyDetailLabel}>Приёмы пищи</Text><Text style={styles.historyDetailValue}>{selectedHistory.meals.length ? selectedHistory.meals.map(m => m.name).join(" · ") : "Записей нет"}</Text>
-              </View>
-            </View>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Итоги за 7 дней</Text>
-              <View style={styles.historyTotalsRow}>
-                <View style={styles.historyTotal}><Text style={styles.historyTotalValue}>{historyTotals.days ? fmt(historyTotals.water / historyTotals.days) : "—"}</Text><Text style={styles.helper}>мл воды в среднем</Text></View>
-                <View style={styles.historyTotal}><Text style={styles.historyTotalValue}>{historyTotals.days ? fmt(historyTotals.kcal / historyTotals.days) : "—"}</Text><Text style={styles.helper}>ккал в среднем</Text></View>
-              </View>
-              <Text style={styles.historyChartTitle}>Вода по дням · мл</Text>
-              <View style={styles.historyChart}>
-                {historyDates.map(key => {
-                  const value = history[key]?.waterMl || 0;
-                  return <View key={key} style={styles.historyBarColumn}>
-                    <Text style={styles.historyBarValue}>{value ? fmt(value) : "—"}</Text>
-                    <View style={styles.historyBarTrack}><View style={[styles.historyBar, { height: `${Math.max(3, value / maxWater * 100)}%` }]} /></View>
-                    <Text style={styles.historyBarLabel}>{new Date(`${key}T12:00:00`).toLocaleDateString("ru-RU", { weekday: "short" })}</Text>
-                  </View>;
-                })}
-              </View>
-              <Text style={styles.helper}>Средние значения считаются по дням с сохранёнными записями. Личные нормы не предполагаются.</Text>
-            </View>
-          </View>
-        )}
+        {tab === "progress" && <ProgressContent history={history} profileWeight={profile?.weightKg ?? null} />}
         {tab === "more" && <MoreContent onProfile={() => router.push("/profile")} onLogout={async () => { await logoutAccount(); router.replace("/"); }} />}
       </ScrollView>
 
