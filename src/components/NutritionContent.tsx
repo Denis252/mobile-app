@@ -186,6 +186,14 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   }
   function removeMeal(id:string) {
     updateCurrent(p=>({...p,meals:p.meals.filter(m=>m.id!==id)}));
+    setSelectedIds(ids=>ids.filter(x=>x!==id));
+  }
+  function toggleMealSelection(id:string) {
+    setSelectedIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);
+  }
+  function deleteSelected() {
+    updateCurrent(p=>({...p,meals:p.meals.filter(m=>!selectedIds.includes(m.id))}));
+    setSelectedIds([]);setSelectMode(false);
   }
 
   return <View style={s.wrap}>
