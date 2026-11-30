@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { getSavedToken } from "../lib/auth";
+import * as SecureStore from "expo-secure-store";
 import type { CustomFood } from "../lib/appData";
 import { getDailyData, saveDailyData, DailyData, DailyMeal } from "../lib/daily";
 import { FOOD_CATALOG, FOOD_CATEGORIES, FoodRecord, searchFoods } from "../lib/foodCatalog";
@@ -50,17 +51,25 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     let active = true;
     setBusy(true); setHistoricalReady(false);
     (async () => {
+      const key=`putpath_day_${profileId}_${date}`;
+      const localRaw=await SecureStore.getItemAsync(key);
+      let initial=empty();
+      if(localRaw){try{initial={...empty(),...JSON.parse(localRaw)};}catch{initial=empty();}}
       const token = await getSavedToken();
       if (!token) throw new Error("Сессия завершена. Войди в аккаунт снова.");
-      const result = await getDailyData(token, date);
-      if (active) setHistorical(result.data ? { ...empty(), ...result.data } : empty());
+      try{
+        const result = await getDailyData(token, date);
+        if(result.data)initial={...empty(),...result.data};
+        else if(localRaw)await saveDailyData(token,date,initial);
+      }catch(error){if(!localRaw)throw error;}
+      if (active) setHistorical(initial);
     })().catch(error => {
       if (active) Alert.alert("Не удалось загрузить день", error instanceof Error ? error.message : "Проверь интернет.");
     }).finally(() => {
       if (active) { setHistoricalReady(true); setBusy(false); }
     });
     return () => { active = false; };
-  }, [date, isToday]);
+  }, [date, isToday, profileId]);
 
   useEffect(() => {
     if (isToday || !historicalReady) return;
@@ -75,7 +84,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       } finally { if (!cancelled) setSaving(false); }
     }, 650);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [historical, historicalReady, date, isToday]);
+  }, [historical, historicalReady, date, isToday, profileId]);
 
   const totals = useMemo(() => current.meals.reduce((a,m) => ({
     kcal:a.kcal+m.kcal, protein:a.protein+m.protein, fat:a.fat+m.fat, carbs:a.carbs+m.carbs, fiber:a.fiber+(m.fiber||0),
