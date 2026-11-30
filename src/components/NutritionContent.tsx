@@ -36,7 +36,6 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   const [customFat, setCustomFat] = useState("");
   const [customCarbs, setCustomCarbs] = useState("");
   const [customFiber, setCustomFiber] = useState("");
-  const [myFoods, setMyFoods] = useState<CustomFood[]>([]);
   const [saving, setSaving] = useState(false);
 
   const isToday = date === today;
@@ -45,15 +44,6 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     if (isToday) onDayChange(next);
     else setHistorical(prev => typeof next === "function" ? next(prev) : next);
   };
-
-  useEffect(() => {
-    let active = true;
-    SecureStore.getItemAsync(`putpath_myfoods_${profileId}`).then(raw => {
-      if (!active || !raw) return;
-      try { const parsed = JSON.parse(raw); if (Array.isArray(parsed)) setMyFoods(parsed); } catch {}
-    });
-    return () => { active = false; };
-  }, [profileId]);
 
   useEffect(() => {
     if (isToday) { setHistoricalReady(false); return; }
@@ -130,9 +120,8 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       Alert.alert("Проверь продукт","Укажи название и корректные значения на 100 г."); return;
     }
     const item: CustomFood = {id:`${Date.now()}`,name:customName.trim(),kcal:vals[0],protein:vals[1],fat:vals[2],carbs:vals[3],fiber:vals[4]};
-    const next=[item,...myFoods].slice(0,300);
-    setMyFoods(next);
-    SecureStore.setItemAsync(`putpath_myfoods_${profileId}`,JSON.stringify(next)).catch(()=>Alert.alert("Не удалось сохранить","Проверь свободное место на устройстве."));
+    const next=[item,...customFoods].slice(0,300);
+    onCustomFoodsChange(next);
     setSelected(item); setMode("quick"); setAmount("100");
     setCustomName("");setCustomKcal("");setCustomProtein("");setCustomFat("");setCustomCarbs("");setCustomFiber("");
   }
