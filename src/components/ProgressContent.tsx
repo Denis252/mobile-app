@@ -143,6 +143,8 @@ export default function ProgressContent({ history, profileWeight }: Props) {
     try{
       const available=await Pedometer.isAvailableAsync();
       if(!available){Alert.alert("Шагомер недоступен","На этом устройстве датчик шагов не поддерживается. Можно добавлять шаги вручную.");return;}
+      const permission=await Pedometer.requestPermissionsAsync();
+      if(!permission.granted){Alert.alert("Нет разрешения","Разреши доступ к данным движения в настройках устройства.");return;}
       const base=stepsToday;
       pedometerSub.current=Pedometer.watchStepCount(result=>setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:base+result.steps}})));
       setSensor(true);
