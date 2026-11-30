@@ -9,6 +9,11 @@ export type DailyMeal = {
   carbs: number;
   meal: string;
   createdAt: number;
+  foodId?: string;
+  brand?: string;
+  grams?: number;
+  unit?: string;
+  fiber?: number;
 };
 
 export type DailyData = {
