@@ -24,6 +24,26 @@ const daySchema = z.object({
 
 router.use(requireAuth);
 
+router.get("/", async (req, res, next) => {
+  const from = String(req.query.from || "");
+  const to = String(req.query.to || "");
+  if (!datePattern.test(from) || !datePattern.test(to) || from > to) {
+    res.status(400).json({ message: "Укажите корректный диапазон дат from и to." });
+    return;
+  }
+  try {
+    const result = await db.query(
+      "SELECT entry_date, entry_data, updated_at FROM daily_entries WHERE user_id = $1 AND entry_date BETWEEN $2::date AND $3::date ORDER BY entry_date ASC",
+      [req.user!.id, from, to],
+    );
+    res.json({ entries: result.rows.map(row => ({
+      date: row.entry_date.toISOString ? row.entry_date.toISOString().slice(0, 10) : String(row.entry_date).slice(0, 10),
+      data: row.entry_data,
+      updatedAt: row.updated_at,
+    })) });
+  } catch (error) { next(error); }
+});
+
 router.get("/:date", async (req, res, next) => {
   if (!datePattern.test(req.params.date)) {
     res.status(400).json({ message: "Неверный формат даты. Используйте ГГГГ-ММ-ДД." });
