@@ -50,6 +50,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     if (isToday) { setHistoricalReady(false); return; }
     let active = true;
     setBusy(true); setHistoricalReady(false);
+    let loadedOk = false;
     (async () => {
       const key=`putpath_day_${profileId}_${date}`;
       const localRaw=await SecureStore.getItemAsync(key);
@@ -74,6 +75,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   useEffect(() => {
     if (isToday || !historicalReady) return;
     let cancelled = false;
+    SecureStore.setItemAsync(`putpath_day_${profileId}_${date}`, JSON.stringify(historical)).catch(() => {});
     const timer = setTimeout(async () => {
       setSaving(true);
       try {
