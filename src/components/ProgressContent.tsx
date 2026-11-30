@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import { Pedometer } from "expo-sensors";
+import { getSavedToken } from "../lib/auth";
+import { getProgress, saveProgress, emptyProgress, ProgressData } from "../lib/progress";
+import { DailyData } from "../lib/daily";
+
+type Props = { history: Record<string, DailyData>; profileWeight: number | null };
+const green = "#1B5138", dark = "#0F2E22", paper = "#F3EDE2", card = "#FBF8F1", muted = "#5C6B60", line = "#DDD3BF";
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+const shiftDate = (date: string, n: number) => { const d = new Date(date+"T12:00:00"); d.setDate(d.getDate()+n); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+const fmt = (n: number, digits=0) => n.toLocaleString("ru-RU", { maximumFractionDigits: digits });
+const niceDate = (d: string) => new Date(d+"T12:00:00").toLocaleDateString("ru-RU",{day:"numeric",month:"short"});
+const sortWeights = (a: ProgressData["weights"]) => [...a].sort((x,y)=>x.date.localeCompare(y.date));
+
+export default function ProgressContent({ history, profileWeight }: Props) {
+  const [data,setData] = useState<ProgressData>(emptyProgress());
+  const [loaded,setLoaded] = useState(false);
+  const [weightInput,setWeightInput] = useState("");
+  const [goalInput,setGoalInput] = useState("");
+  const [stepInput,setStepInput] = useState("");
+  const [noteInput,setNoteInput] = useState("");
+  const [range,setRange] = useState<"7"|"30"|"90"|"all">("30");
+  const [saving,setSaving] = useState(false);
+  const [sensor,setSensor] = useState(false);
+  const [compare,setCompare] = useState(false);
+  const [photoA,setPhotoA] = useState<string|null>(null);
+  const [photoB,setPhotoB] = useState<string|null>(null);
+  const T = today();
+
+  useEffect(() => {
+    let active=true;
+    (async()=>{
+      try {
+        const token=await getSavedToken();
+        if(!token) return;
+        const result=await getProgress(token);
+        let initial=result.data ? {...emptyProgress(),...result.data} : emptyProgress();
+        if(!initial.startWeightKg && profileWeight) initial.startWeightKg=profileWeight;
+        if(!initial.weights.length && profileWeight) initial.weights=[{date:T,kg:profileWeight,note:"Начальный вес из профиля"}];
+        if(active) setData(initial);
+      } catch {
+        if(active && profileWeight) setData(p=>({...p,startWeightKg:p.startWeightKg||profileWeight,weights:p.weights.length?p.weights:[{date:T,kg:profileWeight,note:"Начальный вес из профиля"}]}));
+      } finally { if(active) setLoaded(true); }
+    })();
+    return ()=>{active=false;};
+  },[profileWeight]);
+
+  useEffect(()=>{
+    if(!loaded) return;
+    let cancelled=false;
+    const timer=setTimeout(async()=>{
+      setSaving(true);
+      try { const token=await getSavedToken(); if(token&&!cancelled) await saveProgress(token,data); }
+      catch { /* Local UI remains usable; cloud save retries on next change. */ }
+      finally { if(!cancelled) setSaving(false); }
+    },700);
+    return ()=>{cancelled=true;clearTimeout(timer);};
+  },[data,loaded]);
+
+  const weights=useMemo(()=>sortWeights(data.weights),[data.weights]);
+  const currentWeight=weights.length?weights[weights.length-1].kg:null;
+  const weightLost=data.startWeightKg!==null&&currentWeight!==null?data.startWeightKg-currentWeight:null;
+  const remaining=data.goalWeightKg!==null&&currentWeight!==null?currentWeight-data.goalWeightKg:null;
+  const shownWeights=useMemo(()=>{
+    if(range==="all") return weights;
+    const from=shiftDate(T,-Number(range)+1);
+    return weights.filter(w=>w.date>=from&&w.date<=T);
+  },[weights,range,T]);
+  const minW=shownWeights.length?Math.min(...shownWeights.map(w=>w.kg)):0;
+  const maxW=shownWeights.length?Math.max(...shownWeights.map(w=>w.kg)):1;
+  const avg=shownWeights.length?shownWeights.reduce((a,w)=>a+w.kg,0)/shownWeights.length:0;
+  const weekDays=Array.from({length:7},(_,i)=>shiftDate(T,i-6));
+  const loggedDays=weekDays.filter(d=>(history[d]?.meals.length||0)>0).length;
+  const waterDays=weekDays.filter(d=>(history[d]?.waterMl||0)>0).length;
+  const movementDays=weekDays.filter(d=>(data.stepsByDate[d]||0)>=Math.min(5000,data.stepGoal*.65)).length;
+  const habitDays=weekDays.filter(d=>(history[d]?.habits.length||0)>=1).length;
+  const checkins=weekDays.filter(d=>!!history[d]?.mood).length;
+  const best=[{name:"Дневник",v:loggedDays},{name:"Вода",v:waterDays},{name:"Движение",v:movementDays},{name:"Привычки",v:habitDays}].sort((a,b)=>b.v-a.v)[0];
+  const notes=[...data.notes].sort((a,b)=>b.date.localeCompare(a.date));
+  const photos=[...data.photos].sort((a,b)=>b.date.localeCompare(a.date));
+  const stepsToday=data.stepsByDate[T]||0;
+  const totalHabitChecks=Object.values(history).reduce((a,d)=>a+d.habits.length,0);
+  const achievementItems=[
+    {emoji:"🌱",title:"Первый шаг",detail:"Первый день с записью питания",value:Object.values(history).filter(d=>d.meals.length>0).length,goal:1},
+    {emoji:"🗓️",title:"Ритм появляется",detail:"Три дня с записями питания",value:Object.values(history).filter(d=>d.meals.length>0).length,goal:3},
+    {emoji:"💧",title:"Водный ритм",detail:"Три дня с отметками воды",value:Object.values(history).filter(d=>d.waterMl>0).length,goal:3},
+    {emoji:"💚",title:"Контакт с собой",detail:"Три отметки самочувствия",value:Object.values(history).filter(d=>!!d.mood).length,goal:3},
+    {emoji:"✅",title:"Привычка крепнет",detail:"Десять выполненных привычек",value:totalHabitChecks,goal:10},
+    {emoji:"👟",title:"В движении",detail:"В сумме пройдено 50 000 шагов",value:Object.values(data.stepsByDate).reduce((a,b)=>a+b,0),goal:50000},
+    {emoji:"🌟",title:"Замечаю хорошее",detail:"Три личные победы",value:data.notes.length,goal:3},
+  ];
+  const unlocked=achievementItems.filter(a=>a.value>=a.goal).length;
+  const streak=useMemo(()=>{
+    let d=T, n=0;
+    if(!(history[d]?.meals.length)) d=shiftDate(d,-1);
+    while(history[d]?.meals.length){n++;d=shiftDate(d,-1);if(n>730)break;}
+    return n;
+  },[history,T]);
+
+  function addWeight(){
+    const kg=Number(weightInput.replace(",","."));
+    if(!Number.isFinite(kg)||kg<20||kg>500){Alert.alert("Проверь вес","Укажи значение от 20 до 500 кг.");return;}
+    setData(p=>{
+      const next=[...p.weights.filter(w=>w.date!==T),{date:T,kg}];
+      return {...p,startWeightKg:p.startWeightKg??kg,weights:next};
+    });
+    setWeightInput("");
+  }
+  function saveTargets(){
+    const goal=goalInput.trim()?Number(goalInput.replace(",",".")):data.goalWeightKg;
+    const steps=stepInput.trim()?Number(stepInput):data.stepGoal;
+    if(goal!==null&&(!Number.isFinite(goal)||goal<20||goal>500)){Alert.alert("Проверь цель","Вес цели должен быть от 20 до 500 кг.");return;}
+    if(!Number.isInteger(steps)||steps<500||steps>100000){Alert.alert("Проверь шаги","Цель шагов должна быть от 500 до 100 000.");return;}
+    setData(p=>({...p,goalWeightKg:goal,stepGoal:steps}));setGoalInput("");setStepInput("");
+  }
+  function addSteps(){
+    const n=Number(stepInput);
+    if(!Number.isInteger(n)||n<1||n>100000){Alert.alert("Проверь шаги","Добавь от 1 до 100 000 шагов.");return;}
+    setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:(p.stepsByDate[T]||0)+n}}));setStepInput("");
+  }
+  function addNote(){
+    const text=noteInput.trim();if(!text)return;
+    setData(p=>({...p,notes:[...p.notes,{id:`${Date.now()}`,date:T,text}]}));setNoteInput("");
+  }
+  async function addPhoto(){
+    const permission=await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if(!permission.granted){Alert.alert("Нужен доступ к фото","Разреши доступ к медиатеке, чтобы добавить снимок.");return;}
+    const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],allowsEditing:true,quality:0.35,base64:true});
+    if(result.canceled||!result.assets[0]?.base64)return;
+    const asset=result.assets[0], dataUrl=`data:${asset.mimeType||"image/jpeg"};base64,${asset.base64}`;
+    if(dataUrl.length>1_200_000){Alert.alert("Фото слишком большое","Выбери другое фото или уменьши его размер.");return;}
+    setData(p=>({...p,photos:[...p.photos,{id:`${Date.now()}`,date:T,dataUrl,weightKg:currentWeight}].slice(-12)}));
+  }
+  async function togglePedometer(){
+    try{
+      const available=await Pedometer.isAvailableAsync();
+      if(!available){Alert.alert("Шагомер недоступен","На этом устройстве датчик шагов не поддерживается. Можно добавлять шаги вручную.");return;}
+      const permission=await Pedometer.requestPermissionsAsync();
+      if(!permission.granted){Alert.alert("Нет разрешения","Разреши доступ к данным движения в настройках устройства.");return;}
+      const base=stepsToday;
+      const sub=Pedometer.watchStepCount(result=>setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:base+result.steps}})));
+      setSensor(true);
+      Alert.alert("Шагомер включён","Оставь приложение открытым во время прогулки. Для длительного фонового подсчёта понадобится отдельная фоновая настройка.");
+      setTimeout(()=>{sub.remove();setSensor(false);},30*60*1000);
+    }catch{Alert.alert("Не удалось включить шагомер","Добавь шаги вручную — они тоже сохраняются в облаке.");}
+  }
+
+  return <View style={s.wrap}>
+    <View style={s.head}><Text style={s.kicker}>ТВОЙ ПУТЬ</Text><Text style={s.title}>Прогресс</Text><Text style={s.sub}>Тропа важнее одной цифры.</Text></View>
+    <View style={s.card}>
+      <Text style={s.cardTitle}>⚖️ Динамика веса</Text>
+      <View style={s.stats}>
+        <Stat label="Сейчас" value={currentWeight===null?"—":`${fmt(currentWeight,1)} кг`}/>
+        <Stat label="Изменение от старта" value={weightLost===null?"—":`${weightLost>0?"−":"+"}${fmt(Math.abs(weightLost),1)} кг`}/>
+        <Stat label="До цели" value={remaining===null?"Цель не задана":`${fmt(Math.max(0,remaining),1)} кг`}/>
+        <Stat label="Среднее за период" value={avg? `${fmt(avg,1)} кг`:"—"}/>
+      </View>
+      <View style={s.row}>{(["7","30","90","all"] as const).map(v=><Pressable key={v} onPress={()=>setRange(v)} style={[s.pill,range===v&&s.pillOn]}><Text style={[s.pillText,range===v&&s.pillTextOn]}>{v==="all"?"Всё":v+" д"}</Text></Pressable>)}</View>
+      {shownWeights.length<2?<Text style={s.hint}>Добавь ещё одно измерение веса, чтобы увидеть динамику на графике.</Text>:<View style={s.chart}>
+        {shownWeights.slice(-14).map((w,i)=><View key={w.date} style={s.barCol}><Text style={s.barVal}>{fmt(w.kg,1)}</Text><View style={s.barTrack}><View style={[s.bar,{height:`${Math.max(8,((w.kg-(minW-1))/Math.max(1,maxW-minW+2))*100)}%`}]}/></View><Text style={s.barDate}>{niceDate(w.date)}</Text></View>)}
+      </View>}
+      <View style={s.rowInput}><TextInput style={s.input} value={weightInput} onChangeText={setWeightInput} placeholder="Вес, кг" keyboardType="decimal-pad"/><Pressable style={s.button} onPress={addWeight}><Text style={s.buttonText}>＋ Записать вес</Text></Pressable></View>
+      <View style={s.rowInput}><TextInput style={s.input} value={goalInput} onChangeText={setGoalInput} placeholder={data.goalWeightKg? `Цель: ${fmt(data.goalWeightKg,1)} кг`:"Целевой вес, кг"} keyboardType="decimal-pad"/><TextInput style={s.input} value={stepInput} onChangeText={setStepInput} placeholder={`Шаги (цель ${fmt(data.stepGoal)})`} keyboardType="number-pad"/></View>
+      <Pressable style={s.outline} onPress={saveTargets}><Text style={s.outlineText}>Сохранить цели</Text></Pressable>
+      {saving&&<Text style={s.saveText}>Сохраняем в облако…</Text>}
+    </View>
+    <View style={s.card}>
+      <View style={s.cardHead}><Text style={s.cardTitle}>🧭 Недельный компас</Text><Text style={s.muted}>7 дней</Text></View>
+      <Text style={s.hint}>Регулярность, а не идеальные цифры.</Text>
+      <WeekMetric label="Дневник питания" value={loggedDays}/><WeekMetric label="Отметки воды" value={waterDays}/><WeekMetric label="Движение" value={movementDays}/><WeekMetric label="Привычки" value={habitDays}/>
+      <Text style={s.insight}>{loggedDays+waterDays+movementDays+habitDays===0?"Начни с одной отметки сегодня. Через неделю появится первая картина ритма.":`Самая заметная опора недели — «${best.name.toLowerCase()}»: ${best.v} из 7 дней.`}</Text>
+      <Text style={s.hint}>Отметки самочувствия: {checkins} из 7 дней · Серия записей питания: {streak} дн.</Text>
+    </View>
+    <View style={s.card}>
+      <View style={s.cardHead}><Text style={s.cardTitle}>👟 Шагомер</Text><Text style={s.muted}>{sensor?"считает":"сегодня"}</Text></View>
+      <Text style={s.big}>{fmt(stepsToday)} шагов</Text><View style={s.track}><View style={[s.fill,{width:`${Math.min(100,stepsToday/data.stepGoal*100)}%`]}/></View>
+      <Text style={s.hint}>Цель {fmt(data.stepGoal)} · примерно {fmt(stepsToday*.04)} ккал активности</Text>
+      <View style={s.rowInput}><TextInput style={s.input} value={stepInput} onChangeText={setStepInput} placeholder="Добавить шаги вручную" keyboardType="number-pad"/><Pressable style={s.button} onPress={addSteps}><Text style={s.buttonText}>＋ Добавить</Text></Pressable></View>
+      <Pressable style={s.outline} onPress={togglePedometer}><Text style={s.outlineText}>{sensor?"Шагомер активен":"▶ Включить шагомер на 30 минут"}</Text></Pressable>
+    </View>
+    <View style={s.card}>
+      <View style={s.cardHead}><Text style={s.cardTitle}>🏆 Маленькие победы</Text><Text style={s.muted}>{unlocked}/{achievementItems.length}</Text></View>
+      {achievementItems.map(a=><View key={a.title} style={s.achievement}><View style={s.achievementTop}><Text style={s.achievementName}>{a.emoji} {a.title}</Text><Text style={s.muted}>{a.value>=a.goal?"ОТКРЫТО":"В ПУТИ"}</Text></View><Text style={s.hint}>{a.detail}</Text><View style={s.track}><View style={[s.fill,{width:`${Math.min(100,a.value/a.goal*100)}%`]}/></View><Text style={s.hint}>{fmt(Math.min(a.value,a.goal))} / {fmt(a.goal)}</Text></View>)}
+    </View>
+    <View style={s.card}>
+      <View style={s.cardHead}><Text style={s.cardTitle}>🌟 Личные победы</Text><Text style={s.muted}>{notes.length}</Text></View>
+      <View style={s.rowInput}><TextInput style={s.input} value={noteInput} onChangeText={setNoteInput} placeholder="Например, прогулка после работы…"/><Pressable style={s.button} onPress={addNote}><Text style={s.buttonText}>Сохранить</Text></Pressable></View>
+      {notes.length?notes.map(n=><View key={n.id} style={s.note}><View style={{flex:1}}><Text style={s.noteText}>{n.text}</Text><Text style={s.hint}>{niceDate(n.date)}</Text></View><Pressable onPress={()=>setData(p=>({...p,notes:p.notes.filter(x=>x.id!==n.id)}))}><Text style={s.delete}>×</Text></Pressable></View>):<Text style={s.hint}>Записывай маленькие победы, не связанные с цифрами.</Text>}
+    </View>
+    <View style={s.card}>
+      <View style={s.cardHead}><Text style={s.cardTitle}>📸 Фото-журнал</Text><Text style={s.muted}>{photos.length}/12</Text></View>
+      <Text style={s.hint}>Добавляй снимки и сравнивай изменения в похожих условиях.</Text>
+      <View style={s.row}><Pressable style={s.button} onPress={addPhoto}><Text style={s.buttonText}>📸 Добавить фото</Text></Pressable>{photos.length>=2&&<Pressable style={s.outline} onPress={()=>setCompare(true)}><Text style={s.outlineText}>Сравнить два фото</Text></Pressable>}</View>
+      <View style={s.photoGrid}>{photos.map(p=><Pressable key={p.id} onPress={()=>Alert.alert(niceDate(p.date),p.weightKg?`Вес: ${fmt(p.weightKg,1)} кг`:"Фото прогресса")}><Image source={{uri:p.dataUrl}} style={s.photo}/><Text style={s.hint}>{niceDate(p.date)}</Text><Pressable onPress={()=>setData(d=>({...d,photos:d.photos.filter(x=>x.id!==p.id)}))}><Text style={s.delete}>Удалить</Text></Pressable></Pressable>)}</View>
+      <Modal visible={compare} transparent animationType="slide" onRequestClose={()=>setCompare(false)}><View style={s.modal}><Text style={s.cardTitle}>Сравнение фото</Text><View style={s.compareRow}>{[photoA,photoB].map((id,i)=>{const photo=photos.find(p=>p.id===id)||photos[i];return <Pressable key={i} style={{flex:1}} onPress={()=>Alert.alert("Выбор фото",photos.map(p=>`${p.id} · ${niceDate(p.date)}`).join("\\n"))}>{photo?<Image source={{uri:photo.dataUrl}} style={s.comparePhoto}/>:<Text>Выбери фото</Text>}<Text style={s.hint}>{photo?niceDate(photo.date):"Снимок"}</Text></Pressable>})}</View><Pressable style={s.button} onPress={()=>{setPhotoA(photos[0]?.id||null);setPhotoB(photos[1]?.id||null);}}><Text style={s.buttonText}>Выбрать первые два снимка</Text></Pressable><Pressable style={s.outline} onPress={()=>setCompare(false)}><Text style={s.outlineText}>Закрыть</Text></Pressable></View></Modal>
+    </View>
+  </View>;
+}
+
+function Stat({label,value}:{label:string;value:string}){return <View style={s.stat}><Text style={s.muted}>{label}</Text><Text style={s.statValue}>{value}</Text></View>}
+function WeekMetric({label,value}:{label:string;value:number}){return <View style={s.week}><View style={s.cardHead}><Text style={s.weekLabel}>{label}</Text><Text style={s.weekValue}>{value}/7</Text></View><View style={s.track}><View style={[s.fill,{width:`${value/7*100}%`]}/></View></View>}
+const s=StyleSheet.create({
+ wrap:{gap:13,paddingTop:17},head:{gap:4},kicker:{color:"#8FD14F",fontSize:10,fontWeight:"900",letterSpacing:1.2},title:{color:dark,fontFamily:"Georgia",fontSize:30,fontWeight:"700"},sub:{color:muted,fontSize:13},
+ card:{backgroundColor:card,borderColor:line,borderWidth:1,borderRadius:20,padding:14,gap:10},cardTitle:{color:green,fontSize:14,fontWeight:"900"},cardHead:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},muted:{color:muted,fontSize:10,fontWeight:"700"},stats:{flexDirection:"row",flexWrap:"wrap",gap:8},stat:{width:"48%",backgroundColor:paper,borderRadius:12,padding:10},statValue:{color:green,fontSize:17,fontWeight:"900",marginTop:4},row:{flexDirection:"row",alignItems:"center",gap:7,flexWrap:"wrap"},pill:{paddingHorizontal:13,paddingVertical:8,borderRadius:20,backgroundColor:paper,borderWidth:1,borderColor:line},pillOn:{backgroundColor:green,borderColor:green},pillText:{color:muted,fontSize:10,fontWeight:"800"},pillTextOn:{color:"#fff"},hint:{color:muted,fontSize:10,lineHeight:15},chart:{height:150,flexDirection:"row",alignItems:"flex-end",gap:5,paddingTop:12},barCol:{flex:1,height:"100%",alignItems:"center",justifyContent:"flex-end",gap:4},barVal:{color:muted,fontSize:8},barTrack:{height:105,width:"80%",backgroundColor:paper,borderRadius:7,justifyContent:"flex-end",overflow:"hidden"},bar:{width:"100%",backgroundColor:"#5FB56E",borderRadius:7},barDate:{color:muted,fontSize:8},rowInput:{flexDirection:"row",gap:7,alignItems:"center"},input:{flex:1,minWidth:90,backgroundColor:"#FFFDF8",borderColor:line,borderWidth:1,borderRadius:11,paddingHorizontal:10,paddingVertical:10,color:"#22322B",fontSize:12},button:{backgroundColor:green,borderRadius:11,paddingHorizontal:12,paddingVertical:11,alignItems:"center",justifyContent:"center"},buttonText:{color:"#fff",fontSize:10,fontWeight:"900"},outline:{borderColor:line,borderWidth:1,borderRadius:10,paddingHorizontal:12,paddingVertical:10,alignItems:"center"},outlineText:{color:green,fontSize:10,fontWeight:"800"},saveText:{color:muted,fontSize:9},track:{height:7,backgroundColor:paper,borderRadius:8,overflow:"hidden",marginTop:4},fill:{height:7,backgroundColor:"#5FB56E",borderRadius:8},big:{color:green,fontSize:28,fontWeight:"900"},week:{gap:3},weekLabel:{color:"#22322B",fontSize:11,fontWeight:"700"},weekValue:{color:green,fontSize:11,fontWeight:"900"},insight:{color:"#8A5A10",backgroundColor:"#FFF6E4",borderRadius:11,padding:10,fontSize:11,lineHeight:16},achievement:{paddingVertical:8,borderBottomWidth:1,borderBottomColor:line,gap:3},achievementTop:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},achievementName:{color:green,fontSize:11,fontWeight:"900"},note:{flexDirection:"row",alignItems:"center",paddingVertical:9,borderTopWidth:1,borderColor:line},noteText:{color:"#22322B",fontSize:12,fontWeight:"700"},delete:{color:"#B45D54",fontSize:12,fontWeight:"900",padding:7},photoGrid:{flexDirection:"row",flexWrap:"wrap",gap:8},photo:{width:88,height:108,borderRadius:10,backgroundColor:paper},modal:{flex:1,backgroundColor:paper,justifyContent:"center",padding:18,gap:15},compareRow:{flexDirection:"row",gap:10},comparePhoto:{width:"100%",height:250,borderRadius:12,resizeMode:"cover"},
+});
