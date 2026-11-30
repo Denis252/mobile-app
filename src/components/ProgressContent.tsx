@@ -110,8 +110,14 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   },[history,T]);
 
   async function shareProgress(){
-    const message=[\`Прогресс в ПУТЬ\`,\`Вес: \${currentWeight===null?"не указан":fmt(currentWeight,1)+" кг"}\`,\`Изменение от старта: \${weightLost===null?"—":fmt(weightLost,1)+" кг"}\`,\`Шаги сегодня: \${fmt(stepsToday)}\`,\`Серия записей питания: \${streak} дн.\`].join("\n");
-    try{await Share.share({message});}catch{}
+    const message = [
+      "Прогресс в ПУТЬ",
+      "Вес: " + (currentWeight === null ? "не указан" : fmt(currentWeight, 1) + " кг"),
+      "Изменение от старта: " + (weightLost === null ? "—" : fmt(weightLost, 1) + " кг"),
+      "Шаги сегодня: " + fmt(stepsToday),
+      "Серия записей питания: " + streak + " дн."
+    ].join("\n");
+    try { await Share.share({ message }); } catch {}
   }
   function addWeight(){
     const kg=Number(weightInput.replace(",","."));
