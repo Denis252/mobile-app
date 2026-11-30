@@ -8,6 +8,8 @@ import { getMyProfile, getSavedToken, logoutAccount, UserProfile } from "../src/
 import { getDailyData, getDailyRange, saveDailyData, DailyData } from "../src/lib/daily";
 import ProgressContent from "../src/components/ProgressContent";
 import NutritionContent from "../src/components/NutritionContent";
+import MoreContent from "../src/components/MoreContent";
+import { AppData, emptyAppData, getAppData, saveAppData } from "../src/lib/appData";
 
 type Tab = "today" | "nutrition" | "progress" | "more";
 type Meal = { id: string; name: string; kcal: number; protein: number; fat: number; carbs: number; meal: string; createdAt: number };
@@ -47,6 +49,8 @@ export default function DashboardScreen() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [dataReady, setDataReady] = useState(false);
+  const [appData, setAppData] = useState<AppData>(emptyAppData());
+  const [appDataReady, setAppDataReady] = useState(false);
   const [tab, setTab] = useState<Tab>("today");
   const [day, setDay] = useState<DayData>(emptyDay());
   const [history, setHistory] = useState<Record<string, DayData>>({});
@@ -59,7 +63,7 @@ export default function DashboardScreen() {
   const [mealFat, setMealFat] = useState("");
   const [mealCarbs, setMealCarbs] = useState("");
   const [mealType, setMealType] = useState("Обед");
-  const [tipIndex, setTipIndex] = useState(0);
+
 
   const historyDates = useMemo(() => Array.from({ length: 7 }, (_, i) => dateOffset(i - 6)), []);
   const historyFrom = "2000-01-01";
@@ -220,9 +224,9 @@ export default function DashboardScreen() {
                   <Text style={styles.navigatorTitle}>Один шаг за раз</Text>
                   <Text style={styles.navigatorSubtitle}>Отмечай то, что действительно произошло. Без оценок и чувства вины.</Text>
                 </View>
-                <View style={styles.scoreCircle}><Text style={styles.scoreNumber}>{Math.round((day.habits.length / habitDefaults.length) * 100)}%</Text><Text style={styles.scoreLabel}>ритм</Text></View>
+                <View style={styles.scoreCircle}><Text style={styles.scoreNumber}>{Math.round((day.habits.length / todayHabits.length) * 100)}%</Text><Text style={styles.scoreLabel}>ритм</Text></View>
               </View>
-              <View style={styles.trackRow}>{[0,1,2,3].map(i => <View key={i} style={styles.track}><View style={[styles.trackFill, { width: `${day.habits.length / habitDefaults.length * 100}%` }]} /></View>)}</View>
+              <View style={styles.trackRow}>{[0,1,2,3].map(i => <View key={i} style={styles.track}><View style={[styles.trackFill, { width: `${day.habits.length / todayHabits.length * 100}%` }]} /></View>)}</View>
               <View style={styles.checkinHeader}>
                 <Text style={styles.checkinTitle}>Как ты сегодня?</Text>
                 <Text style={styles.checkinHint}>{day.mood ? "Отметка сохранена на устройстве" : "Прислушайся к себе"}</Text>
@@ -271,7 +275,7 @@ export default function DashboardScreen() {
               <View style={[styles.card, styles.flexCard]}>
                 <View style={styles.sectionHeading}><Text style={styles.cardTitle}>💧 Вода</Text><Text style={styles.waterPercent}>сегодня</Text></View>
                 <View style={styles.waterBody}>
-                  <View style={styles.bottle}><View style={[styles.waterFill, { height: `${Math.min(100, day.waterMl / 2500 * 100)}%` }]} /></View>
+                  <View style={styles.bottle}><View style={[styles.waterFill, { height: `${Math.min(100, day.waterMl / appData.settings.waterGoalMl * 100)}%` }]} /></View>
                   <View style={styles.waterNumbers}><Text style={styles.waterAmount}>{fmt(day.waterMl)} <Text style={styles.waterUnit}>мл</Text></Text><Text style={styles.helper}>объём за сегодня</Text></View>
                 </View>
                 <View style={styles.waterButtons}>
@@ -284,7 +288,7 @@ export default function DashboardScreen() {
               </View>
               <View style={[styles.card, styles.flexCard]}>
                 <View style={styles.sectionHeading}><Text style={styles.cardTitle}>✅ Привычки дня</Text><Text style={styles.target}>{day.habits.length}/{habitDefaults.length}</Text></View>
-                {habitDefaults.map(h => {
+                {todayHabits.map(h => {
                   const done = day.habits.includes(h.id);
                   return <Pressable key={h.id} style={styles.habitRow} onPress={() => setDay(d => ({ ...d, habits: done ? d.habits.filter(x => x !== h.id) : [...d.habits, h.id] }))}>
                     <View style={[styles.habitCheck, done && styles.habitDone]}><Text style={styles.habitCheckText}>{done ? "✓" : ""}</Text></View>
@@ -294,7 +298,7 @@ export default function DashboardScreen() {
                 <View style={styles.habitTrack}><View style={[styles.habitTrackFill, { width: `${day.habits.length / habitDefaults.length * 100}%` }]} /></View>
               </View>
             </View>
-            <View style={styles.tipCard}><View style={styles.sectionHeading}><Text style={styles.tipTitle}>💡 Подсказка дня</Text><Pressable onPress={() => setTipIndex(i => i + 1)}><Text style={styles.addText}>Другой совет ↻</Text></Pressable></View><Text style={styles.tipText}>{["Белок в каждом приёме пищи помогает дольше сохранять сытость.","Стакан воды и короткая пауза помогают прислушаться к жажде и голоду.","Половина тарелки из овощей добавляет объём и разнообразие.","Смотри на привычки в динамике, а не требуй от себя идеального дня.","Не нужно наверстывать пропущенное. Выбери один посильный шаг и продолжай в своём темпе.","Готовь часть продуктов заранее — так проще собрать спокойный приём пищи."][tipIndex % 6]}</Text></View>
+            <View style={styles.tipCard}><View style={styles.sectionHeading}><Text style={styles.tipTitle}>💡 Подсказка дня</Text><Pressable onPress={() => setAppData(p => ({ ...p, tipOffset: p.tipOffset + 1 }))}><Text style={styles.addText}>Другой совет ↻</Text></Pressable></View><Text style={styles.tipText}>{tips[appData.tipOffset % tips.length]}</Text></View>
           </>
         )}
 
@@ -314,7 +318,7 @@ export default function DashboardScreen() {
           </View>
         )}
         {tab === "progress" && <ProgressContent history={history} profileWeight={profile?.weightKg ?? null} />}
-        {tab === "more" && <MoreContent onProfile={() => router.push("/profile")} onLogout={async () => { await logoutAccount(); router.replace("/"); }} />}
+        <MoreContent data={appData} onChange={setAppData} day={day} onDayChange={setDay} profileName={profile?.name || ""} onProfile={() => router.push("/profile")} onLogout={async () => { await logoutAccount(); router.replace("/"); }} visible={tab === "more"} />
       </ScrollView>
 
       <View style={styles.nav}>
