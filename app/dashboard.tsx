@@ -240,7 +240,7 @@ export default function DashboardScreen() {
   if (loading) return <SafeAreaView style={styles.loading}><ActivityIndicator color={C.pine600} size="large" /></SafeAreaView>;
 
   return (
-    <SafeAreaView style={styles.page} edges={["top", "bottom"]}>
+    <SafeAreaView style={[styles.page, { backgroundColor: appData.settings.theme === "dark" ? "#15241B" : appData.settings.theme === "light" ? "#FFFDF8" : C.paper }]} edges={["top", "bottom"]}>
       <View style={styles.topbar}>
         <Text style={styles.logo}><Text style={styles.leaf}>🌿 </Text>Путь</Text>
         <Pressable style={styles.menuButton} onPress={() => setTab("more")}><Text style={styles.menuGlyph}>☰</Text></Pressable>
@@ -301,6 +301,7 @@ export default function DashboardScreen() {
                 </View>
               </View>
               {day.meals.length === 0 ? <Text style={styles.helper}>Добавь первый приём пищи — калории и БЖУ появятся здесь.</Text> : <Text style={styles.helper}>Записей сегодня: {day.meals.length}. Значения введены тобой и носят справочный характер.</Text>}
+              {day.meals.slice(-3).map(m => <View key={m.id} style={styles.mealRow}><View style={styles.mealCopy}><Text style={styles.mealName}>{m.name}</Text><Text style={styles.helper}>{m.meal}</Text></View><Text style={styles.mealKcal}>{fmt(m.kcal)} ккал</Text><Pressable onPress={() => removeMeal(m.id)} style={styles.removeMeal}><Text style={styles.removeMealText}>×</Text></Pressable></View>)}
               <View style={styles.buttonRow}>
                 <Pressable style={styles.primaryButton} onPress={() => setMealOpen(true)}><Text style={styles.primaryButtonText}>＋ Записать еду</Text></Pressable>
                 <Pressable style={styles.secondaryButton} onPress={() => setTab("nutrition")}><Text style={styles.secondaryButtonText}>Дневник →</Text></Pressable>
