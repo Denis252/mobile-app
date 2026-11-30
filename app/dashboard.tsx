@@ -228,7 +228,18 @@ export default function DashboardScreen() {
     kcal: a.kcal + m.kcal, protein: a.protein + m.protein, fat: a.fat + m.fat, carbs: a.carbs + m.carbs, fiber: a.fiber + (m.fiber || 0),
   }), { kcal: 0, protein: 0, fat: 0, carbs: 0, fiber: 0 }), [day.meals]);
   // Personal nutrition targets are intentionally not guessed: the current profile API does not provide enough settings to calculate them safely.
-  const streak = useMemo(() => {\n    let count = 0;\n    let offset = day.meals.length ? 0 : 1;\n    while (offset < 90) {\n      const key = dateOffset(-offset);\n      const entry = offset === 0 ? day : history[key];\n      if (!entry?.meals.length) break;\n      count += 1; offset += 1;\n    }\n    return count;\n  }, [day, history]);
+  const streak = useMemo(() => {
+    let count = 0;
+    let offset = day.meals.length ? 0 : 1;
+    while (offset < 90) {
+      const key = dateOffset(-offset);
+      const entry = offset === 0 ? day : history[key];
+      if (!entry?.meals.length) break;
+      count += 1;
+      offset += 1;
+    }
+    return count;
+  }, [day, history]);
 
   function addWater(amount: number) {
     setDay(d => ({ ...d, waterMl: Math.max(0, d.waterMl + amount) }));
