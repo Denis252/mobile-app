@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Pedometer } from "expo-sensors";
@@ -22,6 +22,9 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   const [stepInput,setStepInput] = useState("");
   const [noteInput,setNoteInput] = useState("");
   const [range,setRange] = useState<"7"|"30"|"90"|"all">("30");
+  const [summaryRange,setSummaryRange] = useState<"7"|"30">("7");
+  const [compareSlot,setCompareSlot] = useState<"a"|"b">("a");
+  const pedometerSub = useRef<ReturnType<typeof Pedometer.watchStepCount> | null>(null);
   const [saving,setSaving] = useState(false);
   const [sensor,setSensor] = useState(false);
   const [compare,setCompare] = useState(false);
@@ -72,6 +75,8 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   const maxW=shownWeights.length?Math.max(...shownWeights.map(w=>w.kg)):1;
   const avg=shownWeights.length?shownWeights.reduce((a,w)=>a+w.kg,0)/shownWeights.length:0;
   const weekDays=Array.from({length:7},(_,i)=>shiftDate(T,i-6));
+  const periodDays=Array.from({length:Number(summaryRange)},(_,i)=>shiftDate(T,i-Number(summaryRange)+1));
+  const periodStats={diary:periodDays.filter(d=>(history[d]?.meals.length||0)>0).length,water:periodDays.filter(d=>(history[d]?.waterMl||0)>0).length,steps:periodDays.reduce((a,d)=>a+(data.stepsByDate[d]||0),0),habits:periodDays.reduce((a,d)=>a+(history[d]?.habits.length||0),0),kcal:periodDays.reduce((a,d)=>a+(history[d]?.meals||[]).reduce((sum,m)=>sum+m.kcal,0),0),weight:weights.filter(w=>w.date>=periodDays[0]&&w.date<=T)};
   const loggedDays=weekDays.filter(d=>(history[d]?.meals.length||0)>0).length;
   const waterDays=weekDays.filter(d=>(history[d]?.waterMl||0)>0).length;
   const movementDays=weekDays.filter(d=>(data.stepsByDate[d]||0)>=Math.min(5000,data.stepGoal*.65)).length;
@@ -134,18 +139,20 @@ export default function ProgressContent({ history, profileWeight }: Props) {
     setData(p=>({...p,photos:[...p.photos,{id:`${Date.now()}`,date:T,dataUrl,weightKg:currentWeight}].slice(-12)}));
   }
   async function togglePedometer(){
+    if(pedometerSub.current){pedometerSub.current.remove();pedometerSub.current=null;setSensor(false);return;}
     try{
       const available=await Pedometer.isAvailableAsync();
       if(!available){Alert.alert("Шагомер недоступен","На этом устройстве датчик шагов не поддерживается. Можно добавлять шаги вручную.");return;}
       const permission=await Pedometer.requestPermissionsAsync();
       if(!permission.granted){Alert.alert("Нет разрешения","Разреши доступ к данным движения в настройках устройства.");return;}
       const base=stepsToday;
-      const sub=Pedometer.watchStepCount(result=>setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:base+result.steps}})));
+      pedometerSub.current=Pedometer.watchStepCount(result=>setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:base+result.steps}})));
       setSensor(true);
-      Alert.alert("Шагомер включён","Оставь приложение открытым во время прогулки. Для длительного фонового подсчёта понадобится отдельная фоновая настройка.");
-      setTimeout(()=>{sub.remove();setSensor(false);},30*60*1000);
+      Alert.alert("Шагомер включён","Подсчёт работает, пока приложение активно. Для фонового подсчёта нужна отдельная настройка.");
     }catch{Alert.alert("Не удалось включить шагомер","Добавь шаги вручную — они тоже сохраняются в облаке.");}
   }
+
+  useEffect(()=>()=>{pedometerSub.current?.remove();},[]);
 
   return <View style={s.wrap}>
     <View style={s.head}><Text style={s.kicker}>ТВОЙ ПУТЬ</Text><Text style={s.title}>Прогресс</Text><Text style={s.sub}>Тропа важнее одной цифры.</Text></View>
@@ -174,11 +181,25 @@ export default function ProgressContent({ history, profileWeight }: Props) {
       <Text style={s.hint}>Отметки самочувствия: {checkins} из 7 дней · Серия записей питания: {streak} дн.</Text>
     </View>
     <View style={s.card}>
+      <View style={s.cardHead}><Text style={s.cardTitle}>📊 Сводка и регулярность</Text><View style={s.row}>{(["7","30"] as const).map(v=><Pressable key={v} onPress={()=>setSummaryRange(v)} style={[s.pill,summaryRange===v&&s.pillOn]}><Text style={[s.pillText,summaryRange===v&&s.pillTextOn]}>{v==="7"?"Неделя":"Месяц"}</Text></Pressable>)}</View></View>
+      <View style={s.stats}>
+        <Stat label="Дни с дневником" value={`${periodStats.diary}/${summaryRange}`}/>
+        <Stat label="Дни с водой" value={`${periodStats.water}/${summaryRange}`}/>
+        <Stat label="Всего шагов" value={fmt(periodStats.steps)}/>
+        <Stat label="Отмечено привычек" value={fmt(periodStats.habits)}/>
+        <Stat label="Калории записано" value={fmt(periodStats.kcal)}/>
+        <Stat label="Измерений веса" value={fmt(periodStats.weight.length)}/>
+      </View>
+      <Text style={s.hint}>30-дневная регулярность: каждый столбик показывает дни с отметками привычек, воды и движения.</Text>
+      <View style={s.activityChart}>{Array.from({length:30},(_,i)=>{const d=shiftDate(T,i-29),entry=history[d],active=!!(entry?.habits.length||entry?.waterMl||(data.stepsByDate[d]||0));return <View key={d} style={s.activityCol}><View style={[s.activityBar,{height:active?42:5,backgroundColor:active?"#5FB56E":line}]}/></View>})}</View>
+      <Text style={s.hint}>Активные дни: {periodDays.filter(d=>history[d]?.habits.length||history[d]?.waterMl||(data.stepsByDate[d]||0)).length} из {summaryRange} в выбранном периоде.</Text>
+    </View>
+    <View style={s.card}>
       <View style={s.cardHead}><Text style={s.cardTitle}>👟 Шагомер</Text><Text style={s.muted}>{sensor?"считает":"сегодня"}</Text></View>
       <Text style={s.big}>{fmt(stepsToday)} шагов</Text><View style={s.track}><View style={[s.fill,{width:`${Math.min(100,stepsToday/data.stepGoal*100)}%`]}/></View>
       <Text style={s.hint}>Цель {fmt(data.stepGoal)} · примерно {fmt(stepsToday*.04)} ккал активности</Text>
       <View style={s.rowInput}><TextInput style={s.input} value={stepInput} onChangeText={setStepInput} placeholder="Добавить шаги вручную" keyboardType="number-pad"/><Pressable style={s.button} onPress={addSteps}><Text style={s.buttonText}>＋ Добавить</Text></Pressable></View>
-      <Pressable style={s.outline} onPress={togglePedometer}><Text style={s.outlineText}>{sensor?"Шагомер активен":"▶ Включить шагомер на 30 минут"}</Text></Pressable>
+      <Pressable style={s.outline} onPress={togglePedometer}><Text style={s.outlineText}>{sensor?"⏸ Остановить шагомер":"▶ Включить шагомер"}</Text></Pressable>
     </View>
     <View style={s.card}>
       <View style={s.cardHead}><Text style={s.cardTitle}>🏆 Маленькие победы</Text><Text style={s.muted}>{unlocked}/{achievementItems.length}</Text></View>
@@ -194,7 +215,11 @@ export default function ProgressContent({ history, profileWeight }: Props) {
       <Text style={s.hint}>Добавляй снимки и сравнивай изменения в похожих условиях.</Text>
       <View style={s.row}><Pressable style={s.button} onPress={addPhoto}><Text style={s.buttonText}>📸 Добавить фото</Text></Pressable>{photos.length>=2&&<Pressable style={s.outline} onPress={()=>setCompare(true)}><Text style={s.outlineText}>Сравнить два фото</Text></Pressable>}</View>
       <View style={s.photoGrid}>{photos.map(p=><Pressable key={p.id} onPress={()=>Alert.alert(niceDate(p.date),p.weightKg?`Вес: ${fmt(p.weightKg,1)} кг`:"Фото прогресса")}><Image source={{uri:p.dataUrl}} style={s.photo}/><Text style={s.hint}>{niceDate(p.date)}</Text><Pressable onPress={()=>setData(d=>({...d,photos:d.photos.filter(x=>x.id!==p.id)}))}><Text style={s.delete}>Удалить</Text></Pressable></Pressable>)}</View>
-      <Modal visible={compare} transparent animationType="slide" onRequestClose={()=>setCompare(false)}><View style={s.modal}><Text style={s.cardTitle}>Сравнение фото</Text><View style={s.compareRow}>{[photoA,photoB].map((id,i)=>{const photo=photos.find(p=>p.id===id)||photos[i];return <Pressable key={i} style={{flex:1}} onPress={()=>Alert.alert("Выбор фото",photos.map(p=>`${p.id} · ${niceDate(p.date)}`).join("\\n"))}>{photo?<Image source={{uri:photo.dataUrl}} style={s.comparePhoto}/>:<Text>Выбери фото</Text>}<Text style={s.hint}>{photo?niceDate(photo.date):"Снимок"}</Text></Pressable>})}</View><Pressable style={s.button} onPress={()=>{setPhotoA(photos[0]?.id||null);setPhotoB(photos[1]?.id||null);}}><Text style={s.buttonText}>Выбрать первые два снимка</Text></Pressable><Pressable style={s.outline} onPress={()=>setCompare(false)}><Text style={s.outlineText}>Закрыть</Text></Pressable></View></Modal>
+      <Modal visible={compare} transparent animationType="slide" onRequestClose={()=>setCompare(false)}><View style={s.modal}><Text style={s.cardTitle}>Сравнение фото</Text><View style={s.compareRow}>{[photoA,photoB].map((id,i)=>{const photo=photos.find(p=>p.id===id);return <View key={i} style={{flex:1}}>{photo?<Image source={{uri:photo.dataUrl}} style={s.comparePhoto}/>:<View style={[s.comparePhoto,{alignItems:"center",justifyContent:"center"}]}><Text>Выбери фото ниже</Text></View>}<Text style={s.hint}>{photo?niceDate(photo.date):i===0?"Фото A":"Фото B"}</Text></View>})}</View>
+      <Text style={s.hint}>Выбери слот, затем снимок из ленты.</Text>
+      <View style={s.row}><Pressable style={[s.pill,compareSlot==="a"&&s.pillOn]} onPress={()=>setCompareSlot("a")}><Text style={[s.pillText,compareSlot==="a"&&s.pillTextOn]}>Выбрать A</Text></Pressable><Pressable style={[s.pill,compareSlot==="b"&&s.pillOn]} onPress={()=>setCompareSlot("b")}><Text style={[s.pillText,compareSlot==="b"&&s.pillTextOn]}>Выбрать B</Text></Pressable></View>
+      <View style={s.row}>{photos.map(p=><Pressable key={p.id} onPress={()=>compareSlot==="a"?setPhotoA(p.id):setPhotoB(p.id)}><Image source={{uri:p.dataUrl}} style={[s.photo,(compareSlot==="a"?photoA===p.id:photoB===p.id)&&{borderWidth:3,borderColor:green}]}/></Pressable>)}</View>
+      <Pressable style={s.outline} onPress={()=>setCompare(false)}><Text style={s.outlineText}>Закрыть</Text></Pressable></View></Modal>
     </View>
   </View>;
 }
@@ -203,5 +228,5 @@ function Stat({label,value}:{label:string;value:string}){return <View style={s.s
 function WeekMetric({label,value}:{label:string;value:number}){return <View style={s.week}><View style={s.cardHead}><Text style={s.weekLabel}>{label}</Text><Text style={s.weekValue}>{value}/7</Text></View><View style={s.track}><View style={[s.fill,{width:`${value/7*100}%`]}/></View></View>}
 const s=StyleSheet.create({
  wrap:{gap:13,paddingTop:17},head:{gap:4},kicker:{color:"#8FD14F",fontSize:10,fontWeight:"900",letterSpacing:1.2},title:{color:dark,fontFamily:"Georgia",fontSize:30,fontWeight:"700"},sub:{color:muted,fontSize:13},
- card:{backgroundColor:card,borderColor:line,borderWidth:1,borderRadius:20,padding:14,gap:10},cardTitle:{color:green,fontSize:14,fontWeight:"900"},cardHead:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},muted:{color:muted,fontSize:10,fontWeight:"700"},stats:{flexDirection:"row",flexWrap:"wrap",gap:8},stat:{width:"48%",backgroundColor:paper,borderRadius:12,padding:10},statValue:{color:green,fontSize:17,fontWeight:"900",marginTop:4},row:{flexDirection:"row",alignItems:"center",gap:7,flexWrap:"wrap"},pill:{paddingHorizontal:13,paddingVertical:8,borderRadius:20,backgroundColor:paper,borderWidth:1,borderColor:line},pillOn:{backgroundColor:green,borderColor:green},pillText:{color:muted,fontSize:10,fontWeight:"800"},pillTextOn:{color:"#fff"},hint:{color:muted,fontSize:10,lineHeight:15},chart:{height:150,flexDirection:"row",alignItems:"flex-end",gap:5,paddingTop:12},barCol:{flex:1,height:"100%",alignItems:"center",justifyContent:"flex-end",gap:4},barVal:{color:muted,fontSize:8},barTrack:{height:105,width:"80%",backgroundColor:paper,borderRadius:7,justifyContent:"flex-end",overflow:"hidden"},bar:{width:"100%",backgroundColor:"#5FB56E",borderRadius:7},barDate:{color:muted,fontSize:8},rowInput:{flexDirection:"row",gap:7,alignItems:"center"},input:{flex:1,minWidth:90,backgroundColor:"#FFFDF8",borderColor:line,borderWidth:1,borderRadius:11,paddingHorizontal:10,paddingVertical:10,color:"#22322B",fontSize:12},button:{backgroundColor:green,borderRadius:11,paddingHorizontal:12,paddingVertical:11,alignItems:"center",justifyContent:"center"},buttonText:{color:"#fff",fontSize:10,fontWeight:"900"},outline:{borderColor:line,borderWidth:1,borderRadius:10,paddingHorizontal:12,paddingVertical:10,alignItems:"center"},outlineText:{color:green,fontSize:10,fontWeight:"800"},saveText:{color:muted,fontSize:9},track:{height:7,backgroundColor:paper,borderRadius:8,overflow:"hidden",marginTop:4},fill:{height:7,backgroundColor:"#5FB56E",borderRadius:8},big:{color:green,fontSize:28,fontWeight:"900"},week:{gap:3},weekLabel:{color:"#22322B",fontSize:11,fontWeight:"700"},weekValue:{color:green,fontSize:11,fontWeight:"900"},insight:{color:"#8A5A10",backgroundColor:"#FFF6E4",borderRadius:11,padding:10,fontSize:11,lineHeight:16},achievement:{paddingVertical:8,borderBottomWidth:1,borderBottomColor:line,gap:3},achievementTop:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},achievementName:{color:green,fontSize:11,fontWeight:"900"},note:{flexDirection:"row",alignItems:"center",paddingVertical:9,borderTopWidth:1,borderColor:line},noteText:{color:"#22322B",fontSize:12,fontWeight:"700"},delete:{color:"#B45D54",fontSize:12,fontWeight:"900",padding:7},photoGrid:{flexDirection:"row",flexWrap:"wrap",gap:8},photo:{width:88,height:108,borderRadius:10,backgroundColor:paper},modal:{flex:1,backgroundColor:paper,justifyContent:"center",padding:18,gap:15},compareRow:{flexDirection:"row",gap:10},comparePhoto:{width:"100%",height:250,borderRadius:12,resizeMode:"cover"},
+ card:{backgroundColor:card,borderColor:line,borderWidth:1,borderRadius:20,padding:14,gap:10},cardTitle:{color:green,fontSize:14,fontWeight:"900"},cardHead:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},muted:{color:muted,fontSize:10,fontWeight:"700"},stats:{flexDirection:"row",flexWrap:"wrap",gap:8},stat:{width:"48%",backgroundColor:paper,borderRadius:12,padding:10},statValue:{color:green,fontSize:17,fontWeight:"900",marginTop:4},row:{flexDirection:"row",alignItems:"center",gap:7,flexWrap:"wrap"},pill:{paddingHorizontal:13,paddingVertical:8,borderRadius:20,backgroundColor:paper,borderWidth:1,borderColor:line},pillOn:{backgroundColor:green,borderColor:green},pillText:{color:muted,fontSize:10,fontWeight:"800"},pillTextOn:{color:"#fff"},hint:{color:muted,fontSize:10,lineHeight:15},chart:{height:150,flexDirection:"row",alignItems:"flex-end",gap:5,paddingTop:12},barCol:{flex:1,height:"100%",alignItems:"center",justifyContent:"flex-end",gap:4},barVal:{color:muted,fontSize:8},barTrack:{height:105,width:"80%",backgroundColor:paper,borderRadius:7,justifyContent:"flex-end",overflow:"hidden"},bar:{width:"100%",backgroundColor:"#5FB56E",borderRadius:7},barDate:{color:muted,fontSize:8},rowInput:{flexDirection:"row",gap:7,alignItems:"center"},input:{flex:1,minWidth:90,backgroundColor:"#FFFDF8",borderColor:line,borderWidth:1,borderRadius:11,paddingHorizontal:10,paddingVertical:10,color:"#22322B",fontSize:12},button:{backgroundColor:green,borderRadius:11,paddingHorizontal:12,paddingVertical:11,alignItems:"center",justifyContent:"center"},buttonText:{color:"#fff",fontSize:10,fontWeight:"900"},outline:{borderColor:line,borderWidth:1,borderRadius:10,paddingHorizontal:12,paddingVertical:10,alignItems:"center"},outlineText:{color:green,fontSize:10,fontWeight:"800"},saveText:{color:muted,fontSize:9},track:{height:7,backgroundColor:paper,borderRadius:8,overflow:"hidden",marginTop:4},fill:{height:7,backgroundColor:"#5FB56E",borderRadius:8},big:{color:green,fontSize:28,fontWeight:"900"},week:{gap:3},weekLabel:{color:"#22322B",fontSize:11,fontWeight:"700"},weekValue:{color:green,fontSize:11,fontWeight:"900"},insight:{color:"#8A5A10",backgroundColor:"#FFF6E4",borderRadius:11,padding:10,fontSize:11,lineHeight:16},achievement:{paddingVertical:8,borderBottomWidth:1,borderBottomColor:line,gap:3},achievementTop:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},achievementName:{color:green,fontSize:11,fontWeight:"900"},note:{flexDirection:"row",alignItems:"center",paddingVertical:9,borderTopWidth:1,borderColor:line},noteText:{color:"#22322B",fontSize:12,fontWeight:"700"},delete:{color:"#B45D54",fontSize:12,fontWeight:"900",padding:7},activityChart:{height:48,flexDirection:"row",alignItems:"flex-end",gap:2,marginTop:8},activityCol:{flex:1,height:45,justifyContent:"flex-end"},activityBar:{width:"100%",borderRadius:3},photoGrid:{flexDirection:"row",flexWrap:"wrap",gap:8},photo:{width:88,height:108,borderRadius:10,backgroundColor:paper},modal:{flex:1,backgroundColor:paper,justifyContent:"center",padding:18,gap:15},compareRow:{flexDirection:"row",gap:10},comparePhoto:{width:"100%",height:250,borderRadius:12,resizeMode:"cover"},
 });
