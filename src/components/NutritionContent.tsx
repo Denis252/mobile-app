@@ -41,6 +41,8 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   const [saving, setSaving] = useState(false);
   const [planOpen,setPlanOpen]=useState(false);
   const [dayPlan,setDayPlan]=useState<BudgetRecipe[]>([]);
+  const [selectMode,setSelectMode]=useState(false);
+  const [selectedIds,setSelectedIds]=useState<string[]>([]);
 
   const isToday = date === today;
   const current = isToday ? day : historical;
@@ -202,14 +204,15 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       {saving&&<Text style={s.save}>Сохраняем изменения…</Text>}
     </View>
     <View style={s.card}>
-      <View style={s.sectionHead}><Text style={s.cardTitle}>Приёмы пищи</Text><View style={{flexDirection:"row",gap:10}}><Pressable onPress={generateDayPlan}><Text style={s.link}>✨ Меню</Text></Pressable><Pressable onPress={()=>openAdd()}><Text style={s.link}>＋ Добавить</Text></Pressable></View></View>
+      <View style={s.sectionHead}><Text style={s.cardTitle}>Приёмы пищи</Text><View style={{flexDirection:"row",gap:10}}><Pressable onPress={()=>{setSelectMode(v=>!v);setSelectedIds([]);}}><Text style={s.link}>{selectMode?"Отмена":"Выбрать"}</Text></Pressable><Pressable onPress={generateDayPlan}><Text style={s.link}>✨ Меню</Text></Pressable><Pressable onPress={()=>openAdd()}><Text style={s.link}>＋ Добавить</Text></Pressable></View></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
         {([{v:"all",l:"Все"},{v:"Завтрак",l:"🌅 Завтрак"},{v:"Обед",l:"☀️ Обед"},{v:"Ужин",l:"🌙 Ужин"},{v:"Перекус",l:"🍏 Перекус"},{v:"my",l:"💙 Мои"}] as const).map(f=><Pressable key={f.v} onPress={()=>setFilter(f.v)} style={[s.filter,filter===f.v&&s.filterOn]}><Text style={[s.filterText,filter===f.v&&s.filterTextOn]}>{f.l}</Text></Pressable>)}
       </ScrollView>
-      {visibleMeals.length===0?<Text style={s.empty}>В этой категории пока нет записей. Добавь продукт из каталога или создай свой.</Text>:visibleMeals.map(m=><View key={m.id} style={s.mealRow}>
+      {visibleMeals.length===0?<Text style={s.empty}>В этой категории пока нет записей. Добавь продукт из каталога или создай свой.</Text>:visibleMeals.map(m=><Pressable key={m.id} onPress={()=>selectMode&&toggleMealSelection(m.id)} style={[s.mealRow,selectMode&&selectedIds.includes(m.id)&&{backgroundColor:"#E7F0E2"}]}>
         <View style={{flex:1}}><Text style={s.mealName}>{m.name}</Text><Text style={s.mealMeta}>{m.meal} · {m.grams?fmt(m.grams)+" г · ":""}Б {fmt(m.protein)} · Ж {fmt(m.fat)} · У {fmt(m.carbs)}</Text></View>
-        <View style={{alignItems:"flex-end"}}><Text style={s.mealKcal}>{fmt(m.kcal)} ккал</Text><Pressable onPress={()=>removeMeal(m.id)}><Text style={s.remove}>Удалить</Text></Pressable></View>
-      </View>)}
+        <View style={{alignItems:"flex-end"}}><Text style={s.mealKcal}>{fmt(m.kcal)} ккал</Text>{selectMode?<Text style={s.link}>{selectedIds.includes(m.id)?"☑ Выбрано":"□ Выбрать"}</Text>:<Pressable onPress={()=>removeMeal(m.id)}><Text style={s.remove}>Удалить</Text></Pressable>}</View>
+      </Pressable>)}
+      {selectMode&&<View style={s.actions}><Action label={selectedIds.length===visibleMeals.length?"Снять выбор":"Выбрать всё"} onPress={()=>setSelectedIds(selectedIds.length===visibleMeals.length?[]:visibleMeals.map(m=>m.id))}/><Action label={`Удалить выбранное · ${selectedIds.length}`} onPress={deleteSelected}/></View>}
     </View>
 
     <Modal visible={planOpen} transparent animationType="slide" onRequestClose={()=>setPlanOpen(false)}>
