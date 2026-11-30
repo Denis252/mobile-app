@@ -9,7 +9,13 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-image-picker"
+      "expo-image-picker",
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "ПУТЬ использует данные движения для подсчёта шагов."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
