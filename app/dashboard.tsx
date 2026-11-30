@@ -89,6 +89,18 @@ export default function DashboardScreen() {
         const data = await getMyProfile(token);
         if (!active) return;
         setProfile(data);
+        let initialAppData = emptyAppData();
+        const savedAppData = await SecureStore.getItemAsync(`putpath_appdata_${data.id}`);
+        if (savedAppData) {
+          try { initialAppData = { ...emptyAppData(), ...JSON.parse(savedAppData) }; }
+          catch { initialAppData = emptyAppData(); }
+        }
+        try {
+          const cloudAppData = await getAppData(token);
+          if (cloudAppData.data) initialAppData = { ...emptyAppData(), ...cloudAppData.data };
+          else if (savedAppData) await saveAppData(token, initialAppData);
+        } catch { /* Keep local settings when the API is offline. */ }
+        if (active) { setAppData(initialAppData); setAppDataReady(true); }
         const key = `putpath_day_${data.id}_${todayKey()}`;
         const saved = await SecureStore.getItemAsync(key);
         let localDay = emptyDay();
@@ -172,10 +184,34 @@ export default function DashboardScreen() {
     };
   }, [day, dataReady, storageKey]);
 
+  useEffect(() => {
+    if (!appDataReady || !profile) return;
+    const serialized = JSON.stringify(appData);
+    SecureStore.setItemAsync(`putpath_appdata_${profile.id}`, serialized).catch(() => {});
+    let cancelled = false;
+    const timeout = setTimeout(async () => {
+      try {
+        const token = await getSavedToken();
+        if (token && !cancelled) await saveAppData(token, appData);
+      } catch { /* Keep local settings; retry on the next change. */ }
+    }, 700);
+    return () => { cancelled = true; clearTimeout(timeout); };
+  }, [appData, appDataReady, profile]);
+
   const firstName = useMemo(() => profile?.name?.trim().split(/\s+/)[0] || "друг", [profile?.name]);
+  const todayHabits = useMemo(() => [...habitDefaults, ...appData.customHabits], [appData.customHabits]);
+  const tips = [
+    "Белок в каждом приёме пищи помогает дольше сохранять сытость.",
+    "Стакан воды и короткая пауза помогают прислушаться к жажде и голоду.",
+    "Половина тарелки из овощей добавляет объём и разнообразие.",
+    "Смотри на привычки в динамике, а не требуй от себя идеального дня.",
+    "Не нужно наверстывать пропущенное. Выбери один посильный шаг и продолжай в своём темпе.",
+    "Готовь часть продуктов заранее — так проще собрать спокойный приём пищи."
+  ];
+
   const totals = useMemo(() => day.meals.reduce((a, m) => ({
-    kcal: a.kcal + m.kcal, protein: a.protein + m.protein, fat: a.fat + m.fat, carbs: a.carbs + m.carbs,
-  }), { kcal: 0, protein: 0, fat: 0, carbs: 0 }), [day.meals]);
+    kcal: a.kcal + m.kcal, protein: a.protein + m.protein, fat: a.fat + m.fat, carbs: a.carbs + m.carbs, fiber: a.fiber + (m.fiber || 0),
+  }), { kcal: 0, protein: 0, fat: 0, carbs: 0, fiber: 0 }), [day.meals]);
   // Personal nutrition targets are intentionally not guessed: the current profile API does not provide enough settings to calculate them safely.
   const streak = 0;
 
@@ -295,27 +331,15 @@ export default function DashboardScreen() {
                     <Text style={styles.habitEmoji}>{h.emoji}</Text><Text style={[styles.habitLabel, done && styles.habitLabelDone]}>{h.label}</Text>
                   </Pressable>;
                 })}
-                <View style={styles.habitTrack}><View style={[styles.habitTrackFill, { width: `${day.habits.length / habitDefaults.length * 100}%` }]} /></View>
+                <View style={styles.habitTrack}><View style={[styles.habitTrackFill, { width: `${day.habits.length / todayHabits.length * 100}%` }]} /></View>
               </View>
             </View>
             <View style={styles.tipCard}><View style={styles.sectionHeading}><Text style={styles.tipTitle}>💡 Подсказка дня</Text><Pressable onPress={() => setAppData(p => ({ ...p, tipOffset: p.tipOffset + 1 }))}><Text style={styles.addText}>Другой совет ↻</Text></Pressable></View><Text style={styles.tipText}>{tips[appData.tipOffset % tips.length]}</Text></View>
           </>
         )}
 
-        {tab === "nutrition" && (
-          <View style={styles.sectionPage}>
-            <Text style={styles.kicker}>ДНЕВНИК · СЕГОДНЯ</Text><Text style={styles.sectionTitleLarge}>Питание</Text><Text style={styles.sectionSubtitle}>Записи, калории и состав рациона за сегодня.</Text>
-            <View style={styles.card}>
-              <View style={styles.sectionHeading}><Text style={styles.cardTitle}>Итог дня</Text><Text style={styles.target}>{fmt(totals.kcal)} ккал записано</Text></View>
-              <Macro label="Белки" value={totals.protein} color={C.blue} />
-              <Macro label="Жиры" value={totals.fat} color={C.pink} />
-              <Macro label="Углеводы" value={totals.carbs} color={C.amber} />
-            </View>
-            <View style={styles.card}>
-              <View style={styles.sectionHeading}><Text style={styles.cardTitle}>Приёмы пищи</Text><Pressable onPress={() => setMealOpen(true)}><Text style={styles.addText}>＋ Добавить</Text></Pressable></View>
-              {day.meals.length === 0 ? <Text style={styles.helper}>Пока нет записей. Добавь еду, чтобы видеть дневной итог.</Text> : day.meals.map(m => <View key={m.id} style={styles.mealRow}><View style={styles.mealCopy}><Text style={styles.mealName}>{m.name}</Text><Text style={styles.helper}>{m.meal} · Б {fmt(m.protein)} · Ж {fmt(m.fat)} · У {fmt(m.carbs)}</Text></View><Text style={styles.mealKcal}>{fmt(m.kcal)} ккал</Text><Pressable onPress={() => removeMeal(m.id)} style={styles.removeMeal}><Text style={styles.removeMealText}>×</Text></Pressable></View>)}
-            </View>
-          </View>
+        {tab === "nutrition" && profile && (
+          <NutritionContent day={day} onDayChange={setDay} profileId={profile.id} />
         )}
         {tab === "progress" && <ProgressContent history={history} profileWeight={profile?.weightKg ?? null} />}
         <MoreContent data={appData} onChange={setAppData} day={day} onDayChange={setDay} profileName={profile?.name || ""} onProfile={() => router.push("/profile")} onLogout={async () => { await logoutAccount(); router.replace("/"); }} visible={tab === "more"} />
