@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import * as SecureStore from "expo-secure-store";
 import { getSavedToken } from "../lib/auth";
+import type { CustomFood } from "../lib/appData";
 import { getDailyData, saveDailyData, DailyData, DailyMeal } from "../lib/daily";
 import { FOOD_CATALOG, FOOD_CATEGORIES, FoodRecord, searchFoods } from "../lib/foodCatalog";
 
-type Props = { day: DailyData; onDayChange: (next: DailyData | ((prev: DailyData) => DailyData)) => void; profileId: string };
+type Props = { day: DailyData; onDayChange: (next: DailyData | ((prev: DailyData) => DailyData)) => void; profileId: string; customFoods: CustomFood[]; onCustomFoodsChange: (foods: CustomFood[]) => void };
 type MealFilter = "all" | "Завтрак" | "Обед" | "Ужин" | "Перекус" | "my";
-type CustomFood = { id: string; name: string; kcal: number; protein: number; fat: number; carbs: number; fiber: number };
 const T = "#1B5138", dark = "#0F2E22", paper = "#F3EDE2", card = "#FBF8F1", line = "#DDD3BF", muted = "#657268";
 const todayKey = () => { const d = new Date(); return dateKey(d); };
 const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
@@ -17,7 +16,7 @@ const fmt = (n: number) => Math.round(n).toLocaleString("ru-RU");
 const parse = (s: string) => Number(s.replace(",", "."));
 const mealTypes = ["Завтрак", "Обед", "Ужин", "Перекус"] as const;
 
-export default function NutritionContent({ day, onDayChange, profileId }: Props) {
+export default function NutritionContent({ day, onDayChange, profileId, customFoods, onCustomFoodsChange }: Props) {
   const today = todayKey();
   const [date, setDate] = useState(today);
   const [historical, setHistorical] = useState<DailyData>(empty());
@@ -99,8 +98,8 @@ export default function NutritionContent({ day, onDayChange, profileId }: Props)
   const searchResults = useMemo(() => searchFoods(query, category, 45), [query,category]);
   const myResults = useMemo(() => {
     const q=query.trim().toLocaleLowerCase("ru-RU");
-    return myFoods.filter(f => !q || f.name.toLocaleLowerCase("ru-RU").includes(q)).slice(0,60);
-  },[myFoods,query]);
+    return customFoods.filter(f => !q || f.name.toLocaleLowerCase("ru-RU").includes(q)).slice(0,60);
+  },[customFoods,query]);
 
   function openAdd(type: (typeof mealTypes)[number] = "Обед") {
     setMealType(type); setMode("search"); setQuery(""); setCategory("Все"); setSelected(null); setAmount("100"); setModal(true);
