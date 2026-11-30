@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import type { Dispatch, SetStateAction } from "react";
 import { AppData, emptyAppData, saveAppData } from "../lib/appData";
-import { getSavedToken } from "../lib/auth";
+import { getMyProfile, getSavedToken, saveMyProfile } from "../lib/auth";
 import { getDailyRange, saveDailyData } from "../lib/daily";
 import { getProgress, saveProgress } from "../lib/progress";
 import { BUDGET_RECIPES, BudgetRecipe } from "../lib/budgetRecipes";
