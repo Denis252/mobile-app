@@ -339,7 +339,7 @@ export default function DashboardScreen() {
         )}
 
         {tab === "nutrition" && profile && (
-          <NutritionContent day={day} onDayChange={setDay} profileId={profile.id} />
+          <NutritionContent day={day} onDayChange={setDay} profileId={profile.id} customFoods={appData.customFoods} onCustomFoodsChange={foods => setAppData(p => ({ ...p, customFoods: foods }))} />
         )}
         {tab === "progress" && <ProgressContent history={history} profileWeight={profile?.weightKg ?? null} />}
         <MoreContent data={appData} onChange={setAppData} day={day} onDayChange={setDay} profileName={profile?.name || ""} onProfile={() => router.push("/profile")} onLogout={async () => { await logoutAccount(); router.replace("/"); }} visible={tab === "more"} />
