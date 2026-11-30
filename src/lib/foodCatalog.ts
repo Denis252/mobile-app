@@ -8,7 +8,7 @@ type FoodRow = [
 export type FoodRecord = {
   id: string; name: string; brand: string; kcal: number; protein: number;
   fat: number; carbs: number; fiber: number; pieceGrams: number | null;
-  pieceName: string | null; unit: "г" | "шт."; category: string; source: string;
+  pieceName: string | null; unit: "г" | "шт."; category: string; source: string; searchText: string;
 };
 
 const normalize = (value: string) => value.toLocaleLowerCase("ru-RU")
@@ -33,7 +33,7 @@ export const FOOD_CATALOG: FoodRecord[] = (rows as FoodRow[]).map((r) => ({
   id: r[0], name: r[1], brand: r[2] || "", kcal: r[3], protein: r[4], fat: r[5],
   carbs: r[6], fiber: r[7] || 0, pieceGrams: r[8], pieceName: r[9],
   unit: r[8] ? "шт." : "г", category: categoryFor(r[1]),
-  source: r[10] === "off" ? "Open Food Facts" : "USDA FoodData Central",
+  source: r[10] === "off" ? "Open Food Facts" : "USDA FoodData Central", searchText: r[14] || "",
 }));
 
 export function searchFoods(query: string, category = "Все", limit = 60): FoodRecord[] {
