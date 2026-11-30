@@ -260,9 +260,9 @@ export default function DashboardScreen() {
                   <Text style={styles.navigatorTitle}>Один шаг за раз</Text>
                   <Text style={styles.navigatorSubtitle}>Отмечай то, что действительно произошло. Без оценок и чувства вины.</Text>
                 </View>
-                <View style={styles.scoreCircle}><Text style={styles.scoreNumber}>{Math.round((day.habits.length / todayHabits.length) * 100)}%</Text><Text style={styles.scoreLabel}>ритм</Text></View>
+                <View style={styles.scoreCircle}><Text style={styles.scoreNumber}>{Math.min(100, Math.round((day.habits.length / todayHabits.length) * 100))}%</Text><Text style={styles.scoreLabel}>ритм</Text></View>
               </View>
-              <View style={styles.trackRow}>{[0,1,2,3].map(i => <View key={i} style={styles.track}><View style={[styles.trackFill, { width: `${day.habits.length / todayHabits.length * 100}%` }]} /></View>)}</View>
+              <View style={styles.trackRow}>{[0,1,2,3].map(i => <View key={i} style={styles.track}><View style={[styles.trackFill, { width: `${Math.min(100, day.habits.length / todayHabits.length * 100)}%` }]} /></View>)}</View>
               <View style={styles.checkinHeader}>
                 <Text style={styles.checkinTitle}>Как ты сегодня?</Text>
                 <Text style={styles.checkinHint}>{day.mood ? "Отметка сохранена на устройстве" : "Прислушайся к себе"}</Text>
@@ -310,7 +310,7 @@ export default function DashboardScreen() {
 
             <View style={styles.twoCols}>
               <View style={[styles.card, styles.flexCard]}>
-                <View style={styles.sectionHeading}><Text style={styles.cardTitle}>💧 Вода</Text><Text style={styles.waterPercent}>сегодня</Text></View>
+                <View style={styles.sectionHeading}><Text style={styles.cardTitle}>💧 Вода</Text><Text style={styles.waterPercent}>цель {fmt(appData.settings.waterGoalMl)} мл</Text></View>
                 <View style={styles.waterBody}>
                   <View style={styles.bottle}><View style={[styles.waterFill, { height: `${Math.min(100, day.waterMl / appData.settings.waterGoalMl * 100)}%` }]} /></View>
                   <View style={styles.waterNumbers}><Text style={styles.waterAmount}>{fmt(day.waterMl)} <Text style={styles.waterUnit}>мл</Text></Text><Text style={styles.helper}>объём за сегодня</Text></View>
@@ -335,7 +335,7 @@ export default function DashboardScreen() {
                 <View style={styles.habitTrack}><View style={[styles.habitTrackFill, { width: `${day.habits.length / todayHabits.length * 100}%` }]} /></View>
               </View>
             </View>
-            <View style={styles.tipCard}><View style={styles.sectionHeading}><Text style={styles.tipTitle}>💡 Подсказка дня</Text><Pressable onPress={() => setAppData(p => ({ ...p, tipOffset: p.tipOffset + 1 }))}><Text style={styles.addText}>Другой совет ↻</Text></Pressable></View><Text style={styles.tipText}>{tips[appData.tipOffset % tips.length]}</Text></View>
+            <View style={styles.tipCard}><View style={styles.sectionHeading}><Text style={styles.tipTitle}>💡 Подсказка дня</Text><Pressable onPress={() => setAppData(p => ({ ...p, tipOffset: (p.tipOffset + 1) % tips.length }))}><Text style={styles.addText}>Другой совет ↻</Text></Pressable></View><Text style={styles.tipText}>{tips[appData.tipOffset % tips.length]}</Text></View>
           </>
         )}
 
