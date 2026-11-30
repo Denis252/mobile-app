@@ -110,7 +110,10 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   },[history,T]);
 
   async function shareProgress(){
-    const message=[`Прогресс в ПУТЬ`,`Вес: ${currentWeight===null?"не указан":fmt(currentWeight,1)+" кг"}`,`Изменение от старта: ${weightLost===null?"—":fmt(weightLost,1)+" кг"}`,`Шаги сегодня: ${fmt(stepsToday)}`,`Серия записей питания: ${streak} дн.`].join("\n");\n    try{await Share.share({message});}catch{}\n  }\n  function addWeight(){
+    const message=[\`Прогресс в ПУТЬ\`,\`Вес: \${currentWeight===null?"не указан":fmt(currentWeight,1)+" кг"}\`,\`Изменение от старта: \${weightLost===null?"—":fmt(weightLost,1)+" кг"}\`,\`Шаги сегодня: \${fmt(stepsToday)}\`,\`Серия записей питания: \${streak} дн.\`].join("\n");
+    try{await Share.share({message});}catch{}
+  }
+  function addWeight(){
     const kg=Number(weightInput.replace(",","."));
     if(!Number.isFinite(kg)||kg<20||kg>500){Alert.alert("Проверь вес","Укажи значение от 20 до 500 кг.");return;}
     setData(p=>{
