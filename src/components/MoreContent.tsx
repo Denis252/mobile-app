@@ -17,6 +17,7 @@ type Page = "home" | "plan" | "coach" | "settings" | "recipes" | "recipe" | "sho
 const green="#1B5138", dark="#0F2E22", paper="#F3EDE2", card="#FBF8F1", line="#DDD3BF", muted="#657268";
 const id=()=>`${Date.now()}-${Math.random().toString(36).slice(2,7)}`;
 const fmt=(n:number)=>Math.round(n).toLocaleString("ru-RU");
+const todayKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
 
 export default function MoreContent({data,onChange,day,onDayChange,onProfile,onLogout,profileName,visible}:Props) {
   const [page,setPage]=useState<Page>("home");
