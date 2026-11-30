@@ -13,6 +13,12 @@ async function start() {
     PRIMARY KEY (user_id, entry_date)
   )`);
 
+  await db.query(`CREATE TABLE IF NOT EXISTS user_progress (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    progress_data JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+
   const server = app.listen(port, "0.0.0.0", () => {
     console.log(`ПУТЬ API is listening on http://0.0.0.0:${port}`);
   });
