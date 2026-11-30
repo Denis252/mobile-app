@@ -200,7 +200,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
             <TextInput value={query} onChangeText={setQuery} placeholder="Поиск: яблоко, рис, борщ…" style={s.input}/>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.catRow}>{FOOD_CATEGORIES.map(c=><Pressable key={c} onPress={()=>setCategory(c)} style={[s.cat,category===c&&s.catOn]}><Text style={[s.catText,category===c&&s.catTextOn]}>{c}</Text></Pressable>)}</ScrollView>
             <Text style={s.hint}>Встроенный каталог: {FOOD_CATALOG.length.toLocaleString("ru-RU")} продуктов. Значения справочные — приоритет у этикетки.</Text>
-            {searchResults.map(f=><Pressable key={f.id} onPress={()=>selectFood(f)} style={s.foodRow}><View style={{flex:1}}><Text style={s.foodName}>{f.name}</Text><Text style={s.foodMeta}>{f.brand||f.category} · Б {fmt(f.protein)} · Ж {fmt(f.fat)} · У {fmt(f.carbs)} на 100 г</Text></View><Text style={s.foodKcal}>{fmt(f.kcal)}</Text></Pressable>)}
+            {searchResults.map(f=><Pressable key={f.id} onPress={()=>selectFood(f)} style={s.foodRow}><View style={{flex:1}}><Text style={s.foodName}>{f.name}</Text><Text style={s.foodMeta}>{f.brand||f.category} · Б {fmt(f.protein)} · Ж {fmt(f.fat)} · У {fmt(f.carbs)} на 100 г · {f.source}</Text></View><Text style={s.foodKcal}>{fmt(f.kcal)}</Text></Pressable>)}
             {query.trim()&&!searchResults.length&&<Text style={s.empty}>Ничего не найдено. Попробуй другое написание или создай свой продукт.</Text>}
           </>}
           {!selected&&mode==="my"&&<>
