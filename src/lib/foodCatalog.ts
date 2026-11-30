@@ -29,7 +29,7 @@ function categoryFor(name: string): string {
 
 export const FOOD_CATEGORIES = ["Все", "Блюда", "Завтрак", "Основное", "Гарниры", "Овощи", "Фрукты", "Молочное", "Перекусы", "Напитки", "Масла"];
 
-export const FOOD_CATALOG: FoodRecord[] = (rows as FoodRow[]).map((r) => ({
+export const FOOD_CATALOG: FoodRecord[] = (rows as unknown as FoodRow[]).map((r) => ({
   id: r[0], name: r[1], brand: r[2] || "", kcal: r[3], protein: r[4], fat: r[5],
   carbs: r[6], fiber: r[7] || 0, pieceGrams: r[8], pieceName: r[9],
   unit: r[8] ? "шт." : "г", category: categoryFor(r[1]),
