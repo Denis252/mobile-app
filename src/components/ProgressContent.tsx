@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import * as SecureStore from "expo-secure-store";
 import { Pedometer } from "expo-sensors";
-import { getMyProfile, getSavedToken } from "../lib/auth";
+import { getSavedToken } from "../lib/auth";
 import { getProgress, saveProgress, emptyProgress, ProgressData } from "../lib/progress";
 import { DailyData } from "../lib/daily";
 
@@ -19,7 +18,6 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   const [data,setData] = useState<ProgressData>(emptyProgress());
   const [loaded,setLoaded] = useState(false);
   const [cloudReady,setCloudReady] = useState(false);
-  const [localKey,setLocalKey] = useState<string|null>(null);
   const [weightInput,setWeightInput] = useState("");
   const [goalInput,setGoalInput] = useState("");
   const [stepInput,setStepInput] = useState("");
@@ -41,29 +39,16 @@ export default function ProgressContent({ history, profileWeight }: Props) {
       try {
         const token=await getSavedToken();
         if(!token) return;
-        const profile=await getMyProfile(token);
-        const key=`putpath_progress_${profile.id}`;
-        if(active) setLocalKey(key);
-        let local: ProgressData|null=null;
-        try {
-          const raw=await SecureStore.getItemAsync(key);
-          if(raw) local={...emptyProgress(),...JSON.parse(raw)};
-        } catch { local=null; }
-        try {
-          const result=await getProgress(token);
-          let initial=result.data ? {...emptyProgress(),...result.data} : (local||emptyProgress());
-          if(!initial.startWeightKg && profileWeight) initial.startWeightKg=profileWeight;
-          if(!initial.weights.length && profileWeight) initial.weights=[{date:T,kg:profileWeight,note:"Начальный вес из профиля"}];
-          if(!result.data && local) await saveProgress(token,initial);
-          if(active){setData(initial);setCloudReady(true);}
-        } catch {
-          const initial=local||emptyProgress();
-          if(!initial.startWeightKg && profileWeight) initial.startWeightKg=profileWeight;
-          if(!initial.weights.length && profileWeight) initial.weights=[{date:T,kg:profileWeight,note:"Начальный вес из профиля"}];
-          if(active){setData(initial);setCloudReady(false);}
-        }
+        const result=await getProgress(token);
+        let initial=result.data ? {...emptyProgress(),...result.data} : emptyProgress();
+        if(!initial.startWeightKg && profileWeight) initial.startWeightKg=profileWeight;
+        if(!initial.weights.length && profileWeight) initial.weights=[{date:T,kg:profileWeight,note:"Начальный вес из профиля"}];
+        if(active){setData(initial);setCloudReady(true);}
       } catch {
-        if(active) setCloudReady(false);
+        if(active){
+          setCloudReady(false);
+          Alert.alert("Не удалось загрузить прогресс","Проверь подключение к интернету и открой вкладку ещё раз.");
+        }
       } finally { if(active) setLoaded(true); }
     })();
     return ()=>{active=false;};
@@ -71,8 +56,6 @@ export default function ProgressContent({ history, profileWeight }: Props) {
 
   useEffect(()=>{
     if(!loaded) return;
-    const serialized=JSON.stringify(data);
-    if(localKey) SecureStore.setItemAsync(localKey,serialized).catch(()=>{});
     if(!cloudReady) return;
     let cancelled=false;
     const timer=setTimeout(async()=>{
@@ -82,7 +65,7 @@ export default function ProgressContent({ history, profileWeight }: Props) {
       finally { if(!cancelled) setSaving(false); }
     },700);
     return ()=>{cancelled=true;clearTimeout(timer);};
-  },[data,loaded,cloudReady,localKey]);
+  },[data,loaded,cloudReady]);
 
   const weights=useMemo(()=>sortWeights(data.weights),[data.weights]);
   const currentWeight=weights.length?weights[weights.length-1].kg:null;
