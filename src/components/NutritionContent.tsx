@@ -5,6 +5,7 @@ import * as SecureStore from "expo-secure-store";
 import type { CustomFood } from "../lib/appData";
 import { getDailyData, saveDailyData, DailyData, DailyMeal } from "../lib/daily";
 import { FOOD_CATALOG, FOOD_CATEGORIES, FoodRecord, searchFoods } from "../lib/foodCatalog";
+import { BUDGET_RECIPES, BudgetRecipe } from "../lib/budgetRecipes";
 
 type Props = { day: DailyData; onDayChange: (next: DailyData | ((prev: DailyData) => DailyData)) => void; profileId: string; customFoods: CustomFood[]; onCustomFoodsChange: (foods: CustomFood[]) => void };
 type MealFilter = "all" | "Завтрак" | "Обед" | "Ужин" | "Перекус" | "my";
@@ -38,6 +39,8 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   const [customCarbs, setCustomCarbs] = useState("");
   const [customFiber, setCustomFiber] = useState("");
   const [saving, setSaving] = useState(false);
+  const [planOpen,setPlanOpen]=useState(false);
+  const [dayPlan,setDayPlan]=useState<BudgetRecipe[]>([]);
 
   const isToday = date === today;
   const current = isToday ? day : historical;
@@ -102,6 +105,24 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     return customFoods.filter(f => !q || f.name.toLocaleLowerCase("ru-RU").includes(q)).slice(0,60);
   },[customFoods,query]);
 
+  function generateDayPlan(){
+    const groups=["breakfast","lunch","dinner","snack"];
+    const seed=Number(date.replace(/-/g,""))%97;
+    const next=groups.map((group,index)=>{
+      const pool=BUDGET_RECIPES.filter(recipe=>recipe.meal===group);
+      return pool.length?pool[(seed+index*7)%pool.length]:null;
+    }).filter((recipe):recipe is BudgetRecipe=>!!recipe);
+    setDayPlan(next);setPlanOpen(true);
+  }
+  function addDayPlan(){
+    const entries:DailyMeal[]=dayPlan.map(recipe=>({
+      id:`${Date.now()}-${Math.random().toString(36).slice(2,7)}`,name:recipe.name,
+      kcal:recipe.kcal,protein:recipe.protein,fat:recipe.fat,carbs:recipe.carbs,fiber:recipe.fiber,
+      meal:recipe.meal==="breakfast"?"Завтрак":recipe.meal==="lunch"?"Обед":recipe.meal==="dinner"?"Ужин":"Перекус",
+      createdAt:Date.now(),grams:recipe.ingredients.reduce((sum,item)=>sum+item.amount,0),unit:"г",foodId:recipe.id,
+    }));
+    updateCurrent(p=>({...p,meals:[...p.meals,...entries]}));setPlanOpen(false);
+  }
   function openAdd(type: (typeof mealTypes)[number] = "Обед") {
     setMealType(type); setMode("search"); setQuery(""); setCategory("Все"); setSelected(null); setAmount("100"); setModal(true);
   }
@@ -181,7 +202,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       {saving&&<Text style={s.save}>Сохраняем изменения…</Text>}
     </View>
     <View style={s.card}>
-      <View style={s.sectionHead}><Text style={s.cardTitle}>Приёмы пищи</Text><Pressable onPress={()=>openAdd()}><Text style={s.link}>＋ Добавить еду</Text></Pressable></View>
+      <View style={s.sectionHead}><Text style={s.cardTitle}>Приёмы пищи</Text><View style={{flexDirection:"row",gap:10}}><Pressable onPress={generateDayPlan}><Text style={s.link}>✨ Меню</Text></Pressable><Pressable onPress={()=>openAdd()}><Text style={s.link}>＋ Добавить</Text></Pressable></View></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
         {([{v:"all",l:"Все"},{v:"Завтрак",l:"🌅 Завтрак"},{v:"Обед",l:"☀️ Обед"},{v:"Ужин",l:"🌙 Ужин"},{v:"Перекус",l:"🍏 Перекус"},{v:"my",l:"💙 Мои"}] as const).map(f=><Pressable key={f.v} onPress={()=>setFilter(f.v)} style={[s.filter,filter===f.v&&s.filterOn]}><Text style={[s.filterText,filter===f.v&&s.filterTextOn]}>{f.l}</Text></Pressable>)}
       </ScrollView>
@@ -191,6 +212,15 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       </View>)}
     </View>
 
+    <Modal visible={planOpen} transparent animationType="slide" onRequestClose={()=>setPlanOpen(false)}>
+      <View style={s.modalRoot}><Pressable style={s.scrim} onPress={()=>setPlanOpen(false)}/><View style={s.sheet}>
+        <View style={s.handle}/><View style={s.modalHeader}><Text style={s.modalTitle}>Идеи меню на день</Text><Pressable onPress={()=>setPlanOpen(false)}><Text style={s.close}>✕</Text></Pressable></View>
+        <Text style={s.hint}>Подборка из бюджетной библиотеки. Это идеи блюд, а не персональная норма калорий.</Text>
+        <ScrollView>{dayPlan.map(recipe=><View key={recipe.id} style={s.foodRow}><View style={{flex:1}}><Text style={s.foodName}>{recipe.emoji} {recipe.name}</Text><Text style={s.foodMeta}>{recipe.category} · {recipe.minutes} мин · Б {fmt(recipe.protein)} · Ж {fmt(recipe.fat)} · У {fmt(recipe.carbs)}</Text></View><Text style={s.foodKcal}>{fmt(recipe.kcal)} ккал</Text></View>)}</ScrollView>
+        <Text style={s.preview}>Всего: {fmt(dayPlan.reduce((sum,r)=>sum+r.kcal,0))} ккал</Text>
+        <Pressable style={s.primary} onPress={addDayPlan}><Text style={s.primaryText}>Добавить все блюда в дневник</Text></Pressable>
+      </View></View>
+    </Modal>
     <Modal visible={modal} transparent animationType="slide" onRequestClose={()=>setModal(false)}>
       <View style={s.modalRoot}><Pressable style={s.scrim} onPress={()=>setModal(false)}/><View style={s.sheet}>
         <View style={s.handle}/><View style={s.modalHeader}><Text style={s.modalTitle}>Добавить еду</Text><Pressable onPress={()=>setModal(false)}><Text style={s.close}>✕</Text></Pressable></View>
