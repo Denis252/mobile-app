@@ -1,0 +1,239 @@
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import * as SecureStore from "expo-secure-store";
+import { getSavedToken } from "../lib/auth";
+import { getDailyData, saveDailyData, DailyData, DailyMeal } from "../lib/daily";
+import { FOOD_CATALOG, FOOD_CATEGORIES, FoodRecord, searchFoods } from "../lib/foodCatalog";
+
+type Props = { day: DailyData; onDayChange: (next: DailyData | ((prev: DailyData) => DailyData)) => void; profileId: string };
+type MealFilter = "all" | "Завтрак" | "Обед" | "Ужин" | "Перекус" | "my";
+type CustomFood = { id: string; name: string; kcal: number; protein: number; fat: number; carbs: number; fiber: number };
+const T = "#1B5138", dark = "#0F2E22", paper = "#F3EDE2", card = "#FBF8F1", line = "#DDD3BF", muted = "#657268";
+const todayKey = () => { const d = new Date(); return dateKey(d); };
+const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const shift = (key: string, n: number) => { const d = new Date(key+"T12:00:00"); d.setDate(d.getDate()+n); return dateKey(d); };
+const empty = (): DailyData => ({ waterMl: 0, mood: null, energy: null, habits: [], meals: [] });
+const fmt = (n: number) => Math.round(n).toLocaleString("ru-RU");
+const parse = (s: string) => Number(s.replace(",", "."));
+const mealTypes = ["Завтрак", "Обед", "Ужин", "Перекус"] as const;
+
+export default function NutritionContent({ day, onDayChange, profileId }: Props) {
+  const today = todayKey();
+  const [date, setDate] = useState(today);
+  const [historical, setHistorical] = useState<DailyData>(empty());
+  const [historicalReady, setHistoricalReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState<MealFilter>("all");
+  const [modal, setModal] = useState(false);
+  const [mode, setMode] = useState<"search"|"custom"|"quick"|"my">("search");
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("Все");
+  const [selected, setSelected] = useState<FoodRecord | CustomFood | null>(null);
+  const [amount, setAmount] = useState("100");
+  const [mealType, setMealType] = useState<(typeof mealTypes)[number]>("Обед");
+  const [customName, setCustomName] = useState("");
+  const [customKcal, setCustomKcal] = useState("");
+  const [customProtein, setCustomProtein] = useState("");
+  const [customFat, setCustomFat] = useState("");
+  const [customCarbs, setCustomCarbs] = useState("");
+  const [customFiber, setCustomFiber] = useState("");
+  const [myFoods, setMyFoods] = useState<CustomFood[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  const isToday = date === today;
+  const current = isToday ? day : historical;
+  const updateCurrent = (next: DailyData | ((prev: DailyData) => DailyData)) => {
+    if (isToday) onDayChange(next);
+    else setHistorical(prev => typeof next === "function" ? next(prev) : next);
+  };
+
+  useEffect(() => {
+    let active = true;
+    SecureStore.getItemAsync(`putpath_myfoods_${profileId}`).then(raw => {
+      if (!active || !raw) return;
+      try { const parsed = JSON.parse(raw); if (Array.isArray(parsed)) setMyFoods(parsed); } catch {}
+    });
+    return () => { active = false; };
+  }, [profileId]);
+
+  useEffect(() => {
+    if (isToday) { setHistoricalReady(false); return; }
+    let active = true;
+    setBusy(true); setHistoricalReady(false);
+    (async () => {
+      const token = await getSavedToken();
+      if (!token) throw new Error("Сессия завершена. Войди в аккаунт снова.");
+      const result = await getDailyData(token, date);
+      if (active) setHistorical(result.data ? { ...empty(), ...result.data } : empty());
+    })().catch(error => {
+      if (active) Alert.alert("Не удалось загрузить день", error instanceof Error ? error.message : "Проверь интернет.");
+    }).finally(() => {
+      if (active) { setHistoricalReady(true); setBusy(false); }
+    });
+    return () => { active = false; };
+  }, [date, isToday]);
+
+  useEffect(() => {
+    if (isToday || !historicalReady) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSaving(true);
+      try {
+        const token = await getSavedToken();
+        if (token && !cancelled) await saveDailyData(token, date, historical);
+      } catch {
+        if (!cancelled) Alert.alert("Не удалось сохранить день", "Проверь подключение. Запись останется на экране до выхода из раздела.");
+      } finally { if (!cancelled) setSaving(false); }
+    }, 650);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [historical, historicalReady, date, isToday]);
+
+  const totals = useMemo(() => current.meals.reduce((a,m) => ({
+    kcal:a.kcal+m.kcal, protein:a.protein+m.protein, fat:a.fat+m.fat, carbs:a.carbs+m.carbs, fiber:a.fiber+(m.fiber||0),
+  }), {kcal:0,protein:0,fat:0,carbs:0,fiber:0}), [current.meals]);
+  const visibleMeals = useMemo(() => current.meals.filter(m => {
+    if (filter === "all") return true;
+    if (filter === "my") return !!m.foodId?.startsWith("my:");
+    return m.meal === filter;
+  }).sort((a,b) => a.createdAt-b.createdAt), [current.meals,filter]);
+  const searchResults = useMemo(() => searchFoods(query, category, 45), [query,category]);
+  const myResults = useMemo(() => {
+    const q=query.trim().toLocaleLowerCase("ru-RU");
+    return myFoods.filter(f => !q || f.name.toLocaleLowerCase("ru-RU").includes(q)).slice(0,60);
+  },[myFoods,query]);
+
+  function openAdd(type: (typeof mealTypes)[number] = "Обед") {
+    setMealType(type); setMode("search"); setQuery(""); setCategory("Все"); setSelected(null); setAmount("100"); setModal(true);
+  }
+  function selectFood(food: FoodRecord | CustomFood) {
+    setSelected(food);
+    setAmount("100");
+  }
+  function addSelected() {
+    if (!selected) return;
+    const grams = parse(amount);
+    if (!Number.isFinite(grams) || grams <= 0 || grams > 10000) { Alert.alert("Проверь порцию","Укажи количество от 1 до 10 000 г."); return; }
+    const meal: DailyMeal = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2,7)}`,
+      name: selected.name, foodId: "id" in selected ? selected.id : `my:${selected.id}`,
+      brand: "brand" in selected ? selected.brand : "",
+      grams, unit: "г", kcal: selected.kcal*grams/100,
+      protein: selected.protein*grams/100, fat: selected.fat*grams/100,
+      carbs: selected.carbs*grams/100, fiber: selected.fiber*grams/100,
+      meal: mealType, createdAt: Date.now(),
+    };
+    updateCurrent(p => ({...p, meals:[...p.meals,meal]}));
+    setSelected(null); setModal(false);
+  }
+  function addCustomFood() {
+    const vals=[customKcal,customProtein||"0",customFat||"0",customCarbs||"0",customFiber||"0"].map(parse);
+    if (!customName.trim() || !Number.isFinite(vals[0]) || vals.some(v=>!Number.isFinite(v)||v<0||v>1000)) {
+      Alert.alert("Проверь продукт","Укажи название и корректные значения на 100 г."); return;
+    }
+    const item: CustomFood = {id:`${Date.now()}`,name:customName.trim(),kcal:vals[0],protein:vals[1],fat:vals[2],carbs:vals[3],fiber:vals[4]};
+    const next=[item,...myFoods].slice(0,300);
+    setMyFoods(next);
+    SecureStore.setItemAsync(`putpath_myfoods_${profileId}`,JSON.stringify(next)).catch(()=>Alert.alert("Не удалось сохранить","Проверь свободное место на устройстве."));
+    setSelected(item); setMode("quick"); setAmount("100");
+    setCustomName("");setCustomKcal("");setCustomProtein("");setCustomFat("");setCustomCarbs("");setCustomFiber("");
+  }
+  async function copyYesterday() {
+    const previous=shift(date,-1);
+    setBusy(true);
+    try {
+      const token=await getSavedToken(); if(!token) throw new Error("Нет активной сессии.");
+      const result=await getDailyData(token,previous);
+      if(!result.data){Alert.alert("Нет записей","За предыдущий день записей не найдено.");return;}
+      updateCurrent({...empty(),...result.data,meals:result.data.meals.map(m=>({...m,id:`${Date.now()}-${m.id}`,createdAt:Date.now()}))});
+      Alert.alert("Скопировано","Записи питания предыдущего дня добавлены в выбранный день.");
+    } catch(e) { Alert.alert("Не удалось скопировать",e instanceof Error?e.message:"Проверь интернет."); }
+    finally { setBusy(false); }
+  }
+  function clearDay() {
+    Alert.alert("Очистить день?","Все записи питания за выбранную дату будут удалены.",[
+      {text:"Отмена",style:"cancel"},
+      {text:"Удалить",style:"destructive",onPress:()=>updateCurrent(p=>({...p,meals:[]}))},
+    ]);
+  }
+  function removeMeal(id:string) {
+    updateCurrent(p=>({...p,meals:p.meals.filter(m=>m.id!==id)}));
+  }
+
+  return <View style={s.wrap}>
+    <View style={s.header}><Text style={s.kicker}>ДНЕВНИК · ПИТАНИЕ</Text><Text style={s.title}>Питание</Text><Text style={s.sub}>Продукты, порции и состав рациона — без спешки и оценок.</Text></View>
+    <View style={s.card}>
+      <View style={s.dateRow}>
+        <Pressable style={s.dateArrow} disabled={date<=shift(today,-90)} onPress={()=>setDate(d=>shift(d,-1))}><Text style={s.arrow}>‹</Text></Pressable>
+        <View style={{flex:1,alignItems:"center"}}><Text style={s.dateLabel}>{isToday?"Сегодня":date===shift(today,-1)?"Вчера":new Date(date+"T12:00:00").toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"})}</Text><Text style={s.dateSub}>{new Date(date+"T12:00:00").toLocaleDateString("ru-RU",{weekday:"long"})}</Text></View>
+        <Pressable style={s.dateArrow} disabled={isToday} onPress={()=>setDate(d=>shift(d,1))}><Text style={s.arrow}>›</Text></Pressable>
+      </View>
+      {!isToday&&<Pressable onPress={()=>setDate(today)}><Text style={s.link}>Вернуться к сегодня</Text></Pressable>}
+      <View style={s.totalsHero}><Text style={s.totalKcal}>{fmt(totals.kcal)} <Text style={s.totalUnit}>ккал</Text></Text><Text style={s.totalHint}>записано за день · {current.meals.length} записей</Text></View>
+      <Macro label="Белки" value={totals.protein} color="#4C8DF5"/><Macro label="Жиры" value={totals.fat} color="#D9569C"/><Macro label="Углеводы" value={totals.carbs} color="#F2A93B"/><Macro label="Клетчатка" value={totals.fiber} color="#6BBF59"/>
+      <View style={s.actions}><Action label="⧉ Копировать вчера" onPress={copyYesterday}/><Action label="🗑 Очистить день" onPress={clearDay}/></View>
+      {busy&&<View style={s.busy}><ActivityIndicator color={T}/><Text style={s.hint}>Загружаем записи…</Text></View>}
+      {saving&&<Text style={s.save}>Сохраняем изменения…</Text>}
+    </View>
+    <View style={s.card}>
+      <View style={s.sectionHead}><Text style={s.cardTitle}>Приёмы пищи</Text><Pressable onPress={()=>openAdd()}><Text style={s.link}>＋ Добавить еду</Text></Pressable></View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
+        {([{v:"all",l:"Все"},{v:"Завтрак",l:"🌅 Завтрак"},{v:"Обед",l:"☀️ Обед"},{v:"Ужин",l:"🌙 Ужин"},{v:"Перекус",l:"🍏 Перекус"},{v:"my",l:"💙 Мои"}] as const).map(f=><Pressable key={f.v} onPress={()=>setFilter(f.v)} style={[s.filter,filter===f.v&&s.filterOn]}><Text style={[s.filterText,filter===f.v&&s.filterTextOn]}>{f.l}</Text></Pressable>)}
+      </ScrollView>
+      {visibleMeals.length===0?<Text style={s.empty}>В этой категории пока нет записей. Добавь продукт из каталога или создай свой.</Text>:visibleMeals.map(m=><View key={m.id} style={s.mealRow}>
+        <View style={{flex:1}}><Text style={s.mealName}>{m.name}</Text><Text style={s.mealMeta}>{m.meal} · {m.grams?fmt(m.grams)+" г · ":""}Б {fmt(m.protein)} · Ж {fmt(m.fat)} · У {fmt(m.carbs)}</Text></View>
+        <View style={{alignItems:"flex-end"}}><Text style={s.mealKcal}>{fmt(m.kcal)} ккал</Text><Pressable onPress={()=>removeMeal(m.id)}><Text style={s.remove}>Удалить</Text></Pressable></View>
+      </View>)}
+    </View>
+
+    <Modal visible={modal} transparent animationType="slide" onRequestClose={()=>setModal(false)}>
+      <View style={s.modalRoot}><Pressable style={s.scrim} onPress={()=>setModal(false)}/><View style={s.sheet}>
+        <View style={s.handle}/><View style={s.modalHeader}><Text style={s.modalTitle}>Добавить еду</Text><Pressable onPress={()=>setModal(false)}><Text style={s.close}>✕</Text></Pressable></View>
+        <ScrollView keyboardShouldPersistTaps="handled">
+          <View style={s.modeRow}>{([{v:"search",l:"🔎 Каталог"},{v:"custom",l:"✍️ Свой продукт"},{v:"my",l:"💙 Мои"}] as const).map(m=><Pressable key={m.v} onPress={()=>{setMode(m.v);setSelected(null)}} style={[s.mode,m.v===mode&&s.modeOn]}><Text style={[s.modeText,m.v===mode&&s.modeTextOn]}>{m.l}</Text></Pressable>)}</View>
+          {!selected&&mode==="search"&&<>
+            <TextInput value={query} onChangeText={setQuery} placeholder="Поиск: яблоко, рис, борщ…" style={s.input}/>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.catRow}>{FOOD_CATEGORIES.map(c=><Pressable key={c} onPress={()=>setCategory(c)} style={[s.cat,category===c&&s.catOn]}><Text style={[s.catText,category===c&&s.catTextOn]}>{c}</Text></Pressable>)}</ScrollView>
+            <Text style={s.hint}>Встроенный каталог: {FOOD_CATALOG.length.toLocaleString("ru-RU")} продуктов. Значения справочные — приоритет у этикетки.</Text>
+            {searchResults.map(f=><Pressable key={f.id} onPress={()=>selectFood(f)} style={s.foodRow}><View style={{flex:1}}><Text style={s.foodName}>{f.name}</Text><Text style={s.foodMeta}>{f.brand||f.category} · Б {fmt(f.protein)} · Ж {fmt(f.fat)} · У {fmt(f.carbs)} на 100 г</Text></View><Text style={s.foodKcal}>{fmt(f.kcal)}</Text></Pressable>)}
+            {query.trim()&&!searchResults.length&&<Text style={s.empty}>Ничего не найдено. Попробуй другое написание или создай свой продукт.</Text>}
+          </>}
+          {!selected&&mode==="my"&&<>
+            <TextInput value={query} onChangeText={setQuery} placeholder="Найти мой продукт…" style={s.input}/>
+            {myResults.map(f=><Pressable key={f.id} onPress={()=>selectFood(f)} style={s.foodRow}><View style={{flex:1}}><Text style={s.foodName}>{f.name}</Text><Text style={s.foodMeta}>Мой продукт · Б {fmt(f.protein)} · Ж {fmt(f.fat)} · У {fmt(f.carbs)}</Text></View><Text style={s.foodKcal}>{fmt(f.kcal)}</Text></Pressable>)}
+            {!myResults.length&&<Text style={s.empty}>Список пуст. Добавь свой продукт.</Text>}
+          </>}
+          {!selected&&mode==="custom"&&<View>
+            <Text style={s.fieldLabel}>Название продукта</Text><TextInput value={customName} onChangeText={setCustomName} style={s.input} placeholder="Например, йогурт с упаковки"/>
+            <Text style={s.fieldLabel}>На 100 г · калории</Text><TextInput value={customKcal} onChangeText={setCustomKcal} keyboardType="decimal-pad" style={s.input} placeholder="Ккал"/>
+            <View style={s.two}><Field label="Белки, г" value={customProtein} onChangeText={setCustomProtein}/><Field label="Жиры, г" value={customFat} onChangeText={setCustomFat}/></View>
+            <View style={s.two}><Field label="Углеводы, г" value={customCarbs} onChangeText={setCustomCarbs}/><Field label="Клетчатка, г" value={customFiber} onChangeText={setCustomFiber}/></View>
+            <Pressable style={s.primary} onPress={addCustomFood}><Text style={s.primaryText}>Сохранить продукт и продолжить</Text></Pressable>
+          </View>}
+          {selected&&<View>
+            <Text style={s.selectedName}>{selected.name}</Text>
+            <Text style={s.hint}>Пищевая ценность на 100 г: {fmt(selected.kcal)} ккал · Б {fmt(selected.protein)} · Ж {fmt(selected.fat)} · У {fmt(selected.carbs)}</Text>
+            <Text style={s.fieldLabel}>Количество, граммы</Text><TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={s.input}/>
+            <Text style={s.fieldLabel}>Приём пищи</Text><View style={s.modeRow}>{mealTypes.map(t=><Pressable key={t} onPress={()=>setMealType(t)} style={[s.mode,mealType===t&&s.modeOn]}><Text style={[s.modeText,mealType===t&&s.modeTextOn]}>{t}</Text></Pressable>)}</View>
+            <Text style={s.preview}>{Number.isFinite(parse(amount))&&parse(amount)>0?fmt(selected.kcal*parse(amount)/100):"—"} ккал · порция {amount||"0"} г</Text>
+            <Pressable style={s.primary} onPress={addSelected}><Text style={s.primaryText}>Добавить в дневник</Text></Pressable>
+            <Pressable style={s.back} onPress={()=>setSelected(null)}><Text style={s.link}>← Вернуться к каталогу</Text></Pressable>
+          </View>}
+        </ScrollView>
+      </View></View>
+    </Modal>
+  </View>;
+}
+
+function Macro({label,value,color}:{label:string;value:number;color:string}) {
+  return <View style={s.macro}><View style={s.macroHead}><Text style={s.macroLabel}>{label}</Text><Text style={s.macroValue}>{fmt(value)} г</Text></View><View style={s.track}><View style={[s.fill,{width:`${Math.min(100,value/120*100)}%`,backgroundColor:color}]}/></View></View>;
+}
+function Action({label,onPress}:{label:string;onPress:()=>void}) { return <Pressable onPress={onPress} style={s.action}><Text style={s.actionText}>{label}</Text></Pressable>; }
+function Field({label,value,onChangeText}:{label:string;value:string;onChangeText:(v:string)=>void}) { return <View style={{flex:1}}><Text style={s.fieldLabel}>{label}</Text><TextInput value={value} onChangeText={onChangeText} keyboardType="decimal-pad" style={s.input}/></View>; }
+
+const s=StyleSheet.create({
+  wrap:{gap:12},header:{paddingTop:8,paddingBottom:2},kicker:{color:"#5E9A64",fontSize:9,fontWeight:"900",letterSpacing:1.2},title:{color:dark,fontFamily:"Georgia",fontSize:30,fontWeight:"700",marginTop:4},sub:{color:muted,fontSize:12,lineHeight:18,marginTop:4},
+  card:{backgroundColor:card,borderWidth:1,borderColor:line,borderRadius:20,padding:14},dateRow:{flexDirection:"row",alignItems:"center"},dateArrow:{width:38,height:38,borderRadius:12,backgroundColor:paper,alignItems:"center",justifyContent:"center"},arrow:{fontSize:25,color:T},dateLabel:{fontSize:14,color:dark,fontWeight:"900",textTransform:"capitalize"},dateSub:{fontSize:10,color:muted,textTransform:"capitalize",marginTop:3},link:{color:T,fontSize:11,fontWeight:"900",paddingVertical:6},totalsHero:{alignItems:"center",paddingVertical:13,marginTop:5,backgroundColor:"#EEF3E9",borderRadius:15},totalKcal:{color:dark,fontSize:31,fontWeight:"900"},totalUnit:{fontSize:13},totalHint:{color:muted,fontSize:10,marginTop:2},
+  macro:{marginTop:10},macroHead:{flexDirection:"row",justifyContent:"space-between"},macroLabel:{color:dark,fontSize:11,fontWeight:"800"},macroValue:{color:muted,fontSize:10,fontWeight:"800"},track:{height:7,backgroundColor:paper,borderRadius:6,overflow:"hidden",marginTop:5},fill:{height:7,borderRadius:6},actions:{flexDirection:"row",gap:8,marginTop:12},action:{flex:1,backgroundColor:paper,borderRadius:10,padding:9,alignItems:"center"},actionText:{color:T,fontSize:9,fontWeight:"800"},busy:{flexDirection:"row",gap:8,alignItems:"center",marginTop:10},hint:{color:muted,fontSize:10,lineHeight:15,marginTop:7},save:{color:T,fontSize:9,marginTop:8},
+  sectionHead:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},cardTitle:{color:dark,fontSize:15,fontWeight:"900"},filters:{gap:6,paddingVertical:10},filter:{paddingHorizontal:10,paddingVertical:8,borderRadius:10,backgroundColor:paper},filterOn:{backgroundColor:T},filterText:{fontSize:9,color:muted,fontWeight:"800"},filterTextOn:{color:"#fff"},empty:{color:muted,fontSize:11,lineHeight:17,paddingVertical:14},mealRow:{flexDirection:"row",alignItems:"center",gap:8,borderTopWidth:1,borderTopColor:line,paddingVertical:11},mealName:{color:dark,fontSize:12,fontWeight:"900"},mealMeta:{color:muted,fontSize:9,marginTop:4},mealKcal:{color:T,fontSize:11,fontWeight:"900"},remove:{color:"#A55B50",fontSize:9,fontWeight:"800",marginTop:5},
+  modalRoot:{flex:1,justifyContent:"flex-end"},scrim:{...StyleSheet.absoluteFillObject,backgroundColor:"rgba(11,30,22,.55)"},sheet:{maxHeight:"92%",backgroundColor:paper,borderTopLeftRadius:24,borderTopRightRadius:24,padding:16,paddingBottom:28},handle:{width:42,height:5,borderRadius:4,backgroundColor:line,alignSelf:"center",marginBottom:12},modalHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},modalTitle:{fontFamily:"Georgia",fontSize:23,color:dark,fontWeight:"700"},close:{fontSize:18,color:muted,padding:8},modeRow:{flexDirection:"row",gap:5,flexWrap:"wrap",marginVertical:12},mode:{paddingHorizontal:10,paddingVertical:9,borderRadius:10,backgroundColor:card,borderWidth:1,borderColor:line},modeOn:{backgroundColor:T,borderColor:T},modeText:{fontSize:9,color:muted,fontWeight:"900"},modeTextOn:{color:"#fff"},input:{backgroundColor:card,borderWidth:1,borderColor:line,borderRadius:11,paddingHorizontal:12,paddingVertical:11,color:dark,fontSize:13,marginTop:6},catRow:{gap:5,paddingVertical:9},cat:{paddingHorizontal:9,paddingVertical:7,borderRadius:9,backgroundColor:card},catOn:{backgroundColor:"#DCE8D8"},catText:{color:muted,fontSize:9,fontWeight:"800"},catTextOn:{color:T},foodRow:{flexDirection:"row",alignItems:"center",paddingVertical:10,borderBottomWidth:1,borderBottomColor:line,gap:8},foodName:{color:dark,fontSize:11,fontWeight:"800"},foodMeta:{color:muted,fontSize:9,marginTop:3},foodKcal:{color:T,fontSize:12,fontWeight:"900"},fieldLabel:{color:muted,fontSize:9,fontWeight:"900",letterSpacing:.5,marginTop:11,textTransform:"uppercase"},two:{flexDirection:"row",gap:8},primary:{backgroundColor:T,borderRadius:12,padding:13,alignItems:"center",marginTop:16},primaryText:{color:"#fff",fontSize:11,fontWeight:"900"},selectedName:{color:dark,fontSize:17,fontWeight:"900",marginTop:10},preview:{color:T,fontSize:14,fontWeight:"900",textAlign:"center",marginTop:14},back:{alignItems:"center",marginTop:7},
+});
