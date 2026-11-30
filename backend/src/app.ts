@@ -5,6 +5,7 @@ import { rateLimit } from "express-rate-limit";
 import authRoutes from "./routes/auth";
 import userRoutes from "./routes/users";
 import dailyRoutes from "./routes/daily";
+import progressRoutes from "./routes/progress";
 import { db } from "./db";
 
 export const app = express();
@@ -21,7 +22,7 @@ app.use(cors({
   methods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
 }));
-app.use(express.json({ limit: "10kb" }));
+app.use(express.json({ limit: "16mb" }));
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -43,6 +44,7 @@ app.get("/api/health", async (_req, res) => {
 app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/daily", dailyRoutes);
+app.use("/api/progress", progressRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ message: "Маршрут не найден." });
