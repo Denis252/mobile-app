@@ -39,7 +39,7 @@ export const FOOD_CATALOG: FoodRecord[] = (rows as FoodRow[]).map((r) => ({
 export function searchFoods(query: string, category = "Все", limit = 60): FoodRecord[] {
   const q = normalize(query);
   const terms = q.split(/\s+/).filter(Boolean);
-  if (!terms.length) return [];
+  if (!terms.length) return FOOD_CATALOG.filter((food) => category === "Все" || category === food.category).slice(0, limit);
   return FOOD_CATALOG
     .filter((food) => category === "Все" || category === food.category || (category === "Завтрак" && /овся|каша|яйц|творог/.test(normalize(food.name))))
     .map((food) => {
