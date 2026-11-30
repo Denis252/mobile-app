@@ -36,3 +36,10 @@ export async function saveDailyData(token: string, date: string, data: DailyData
     },
   );
 }
+
+export async function getDailyRange(token: string, from: string, to: string) {
+  return apiRequest<{ entries: Array<{ date: string; data: DailyData; updatedAt: string }> }>(
+    `/daily?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+}
