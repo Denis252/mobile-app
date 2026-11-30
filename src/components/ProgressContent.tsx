@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Pedometer } from "expo-sensors";
 import { getSavedToken } from "../lib/auth";
@@ -80,7 +80,7 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   const loggedDays=weekDays.filter(d=>(history[d]?.meals.length||0)>0).length;
   const waterDays=weekDays.filter(d=>(history[d]?.waterMl||0)>0).length;
   const movementDays=weekDays.filter(d=>(data.stepsByDate[d]||0)>=Math.min(5000,data.stepGoal*.65)).length;
-  const habitDays=weekDays.filter(d=>(history[d]?.habits.length||0)>=1).length;
+  const habitDays=weekDays.filter(d=>(history[d]?.habits.length||0)>=2).length;
   const checkins=weekDays.filter(d=>!!history[d]?.mood).length;
   const best=[{name:"Дневник",v:loggedDays},{name:"Вода",v:waterDays},{name:"Движение",v:movementDays},{name:"Привычки",v:habitDays}].sort((a,b)=>b.v-a.v)[0];
   const notes=[...data.notes].sort((a,b)=>b.date.localeCompare(a.date));
@@ -104,7 +104,7 @@ export default function ProgressContent({ history, profileWeight }: Props) {
     return n;
   },[history,T]);
 
-  function addWeight(){
+  async function shareProgress(){\n    const message=[`Прогресс в ПУТЬ`,`Вес: ${currentWeight===null?"не указан":fmt(currentWeight,1)+" кг"}`,`Изменение от старта: ${weightLost===null?"—":fmt(weightLost,1)+" кг"}`,`Шаги сегодня: ${fmt(stepsToday)}`,`Серия записей питания: ${streak} дн.`].join("\\n");\n    try{await Share.share({message});}catch{}\n  }\n  function addWeight(){
     const kg=Number(weightInput.replace(",","."));
     if(!Number.isFinite(kg)||kg<20||kg>500){Alert.alert("Проверь вес","Укажи значение от 20 до 500 кг.");return;}
     setData(p=>{
@@ -155,7 +155,7 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   useEffect(()=>()=>{pedometerSub.current?.remove();},[]);
 
   return <View style={s.wrap}>
-    <View style={s.head}><Text style={s.kicker}>ТВОЙ ПУТЬ</Text><Text style={s.title}>Прогресс</Text><Text style={s.sub}>Тропа важнее одной цифры.</Text></View>
+    <View style={s.head}><Text style={s.kicker}>ТВОЙ ПУТЬ</Text><View style={s.cardHead}><Text style={s.title}>Прогресс</Text><Pressable onPress={shareProgress}><Text style={s.outlineText}>📤 Поделиться</Text></Pressable></View><Text style={s.sub}>Тропа важнее одной цифры.</Text></View>
     <View style={s.card}>
       <Text style={s.cardTitle}>⚖️ Динамика веса</Text>
       <View style={s.stats}>
