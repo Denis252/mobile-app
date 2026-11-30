@@ -41,7 +41,7 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
     return ()=>clearInterval(timer);
   },[data.reminders]);
 
-  const filteredRecipes=useMemo(()=>BUDGET_RECIPES.filter(r=>(recipeCategory==="Все"||r.category===recipeCategory)&&(!recipeQuery.trim()||r.name.toLocaleLowerCase("ru").includes(recipeQuery.toLocaleLowerCase("ru")))&&(!data.favorites.includes(r.id)||true)),[recipeCategory,recipeQuery,data.favorites]);
+  const filteredRecipes=useMemo(()=>BUDGET_RECIPES.filter(r=>(recipeCategory==="Все"||r.category===recipeCategory)&&(!recipeQuery.trim()||r.name.toLocaleLowerCase("ru").includes(recipeQuery.toLocaleLowerCase("ru")))),[recipeCategory,recipeQuery,data.favorites]);
   const openGoals=data.goals.filter(g=>!g.done&&g.current<g.target).length;
   const openTasks=data.tasks.filter(t=>!t.done).length;
   const unchecked=data.shoppingList.filter(x=>!x.checked).length;
@@ -65,8 +65,8 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
     onChange(p=>{
       const list=[...p.shoppingList];
       for(const ingredient of recipe.ingredients){
-        const found=list.find(x=>!x.checked&&x.name===ingredient.name&&x.unit===ingredient.unit);
-        if(found) found.amount+=ingredient.amount;
+        const foundIndex=list.findIndex(x=>!x.checked&&x.name===ingredient.name&&x.unit===ingredient.unit);
+        if(foundIndex>=0) list[foundIndex]={...list[foundIndex],amount:list[foundIndex].amount+ingredient.amount};
         else list.push({id:id(),name:ingredient.name,amount:ingredient.amount,unit:ingredient.unit,checked:false,emoji:ingredient.emoji});
       }
       return {...p,shoppingList:list};
