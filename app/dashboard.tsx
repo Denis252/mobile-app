@@ -142,6 +142,21 @@ export default function DashboardScreen() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    (async () => {
+      const token = await getSavedToken();
+      if (!token) return;
+      const result = await getDailyRange(token, dateOffset(-90), todayKey());
+      if (active) {
+        const next: Record<string, DayData> = {};
+        for (const entry of result.entries) next[entry.date] = { ...emptyDay(), ...entry.data };
+        setHistory(next);
+      }
+    })().catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     if (tab !== "progress") return;
     let active = true;
     setHistoryLoading(true);
@@ -213,7 +228,7 @@ export default function DashboardScreen() {
     kcal: a.kcal + m.kcal, protein: a.protein + m.protein, fat: a.fat + m.fat, carbs: a.carbs + m.carbs, fiber: a.fiber + (m.fiber || 0),
   }), { kcal: 0, protein: 0, fat: 0, carbs: 0, fiber: 0 }), [day.meals]);
   // Personal nutrition targets are intentionally not guessed: the current profile API does not provide enough settings to calculate them safely.
-  const streak = 0;
+  const streak = useMemo(() => {\n    let count = 0;\n    let offset = day.meals.length ? 0 : 1;\n    while (offset < 90) {\n      const key = dateOffset(-offset);\n      const entry = offset === 0 ? day : history[key];\n      if (!entry?.meals.length) break;\n      count += 1; offset += 1;\n    }\n    return count;\n  }, [day, history]);
 
   function addWater(amount: number) {
     setDay(d => ({ ...d, waterMl: Math.max(0, d.waterMl + amount) }));
