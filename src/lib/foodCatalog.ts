@@ -47,12 +47,15 @@ export function searchFoods(query: string, category = "Все", limit = 60): Foo
     .map((food) => {
       const name = normalize(food.name);
       const brand = normalize(food.brand);
+      const searchText = normalize(food.searchText || "");
+      const haystack = `${name} ${brand} ${searchText}`;
       let score = 0;
       for (const term of terms) {
-        if (name === term) score += 5;
-        else if (name.startsWith(term)) score += 3;
-        else if (name.includes(term)) score += 2;
-        else if (brand.includes(term)) score += 1.5;
+        if (name === term) score += 7;
+        else if (name.startsWith(term)) score += 5;
+        else if (name.includes(term)) score += 4;
+        else if (brand.includes(term)) score += 2;
+        else if (searchText.includes(term) || haystack.includes(term)) score += 1.5;
         else return { food, score: 0 };
       }
       return { food, score };
