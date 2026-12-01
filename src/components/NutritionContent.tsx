@@ -150,7 +150,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     setEditingMeal(meal);
     setSelected(food);
     setMealType((mealTypes as readonly string[]).includes(meal.meal) ? meal.meal as (typeof mealTypes)[number] : "Обед");
-    setAmount(String(meal.grams && meal.grams > 0 ? meal.grams : 100));
+    setAmount(String(meal.grams && meal.grams > 0 ? ("pieceGrams" in food && food.pieceGrams ? meal.grams / food.pieceGrams : meal.grams) : 100));
     setMode("search");
     setModal(true);
   }
@@ -302,7 +302,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
             <Text style={s.hint}>Пищевая ценность на 100 г: {fmt(selected.kcal)} ккал · Б {fmt(selected.protein)} · Ж {fmt(selected.fat)} · У {fmt(selected.carbs)}</Text>
             <Text style={s.fieldLabel}>Количество, {"pieceGrams" in selected && selected.pieceGrams ? (selected.pieceName || "шт.") : "г"}</Text><TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={s.input}/>
             <Text style={s.fieldLabel}>Приём пищи</Text><View style={s.modeRow}>{mealTypes.map(t=><Pressable key={t} onPress={()=>setMealType(t)} style={[s.mode,mealType===t&&s.modeOn]}><Text style={[s.modeText,mealType===t&&s.modeTextOn]}>{t}</Text></Pressable>)}</View>
-            <Text style={s.fieldLabel}>Дата</Text><View style={s.dateEditRow}><Pressable style={s.dateEditButton} onPress={()=>setDate(d=>shift(d,-1))}><Text style={s.link}>‹</Text></Pressable><Text style={s.dateEditText}>{new Date(date+"T12:00:00").toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"})}</Text><Pressable style={s.dateEditButton} disabled={isToday} onPress={()=>setDate(d=>shift(d,1))}><Text style={s.link}>›</Text></Pressable></View>
+            <Text style={s.fieldLabel}>Дата</Text><View style={s.dateEditRow}><Text style={s.dateEditText}>{new Date(date+"T12:00:00").toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"})}</Text></View>
             <Text style={s.preview}>{Number.isFinite(parse(amount))&&parse(amount)>0?fmt(selected.kcal*(("pieceGrams" in selected&&selected.pieceGrams?parse(amount)*selected.pieceGrams:parse(amount))/100)):"—"} ккал · порция {amount||"0"} {"pieceGrams" in selected && selected.pieceGrams ? (selected.pieceName || "шт.") : "г"}</Text>
             <Pressable style={s.primary} onPress={addSelected}><Text style={s.primaryText}>{editingMeal?"💾 Сохранить изменения":"Добавить в дневник"}</Text></Pressable>
             {editingMeal&&<Pressable style={s.deleteEdit} onPress={()=>removeMeal(editingMeal.id)}><Text style={s.deleteEditText}>🗑 Удалить запись</Text></Pressable>}
