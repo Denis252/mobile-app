@@ -5,7 +5,6 @@ import { requireAuth } from "../middleware/auth";
 import { isValidIsoDate } from "../utils/date";
 
 const router = Router();
-const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const weightSchema = z.object({
   date: z.string().refine(isValidIsoDate, "Укажите существующую дату в формате ГГГГ-ММ-ДД."),
   kg: z.number().finite().min(20).max(500),
@@ -13,12 +12,12 @@ const weightSchema = z.object({
 });
 const noteSchema = z.object({
   id: z.string().min(1).max(80),
-  date: z.string().regex(datePattern),
+  date: z.string().refine(isValidIsoDate, "Укажите существующую дату в формате ГГГГ-ММ-ДД."),
   text: z.string().trim().min(1).max(160),
 });
 const photoSchema = z.object({
   id: z.string().min(1).max(80),
-  date: z.string().regex(datePattern),
+  date: z.string().refine(isValidIsoDate, "Укажите существующую дату в формате ГГГГ-ММ-ДД."),
   dataUrl: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).max(1_200_000),
   weightKg: z.number().finite().min(20).max(500).nullable().optional(),
 });
