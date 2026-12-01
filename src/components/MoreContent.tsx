@@ -18,6 +18,7 @@ const green="#1B5138", dark="#0F2E22", paper="#F3EDE2", card="#FBF8F1", line="#D
 const id=()=>`${Date.now()}-${Math.random().toString(36).slice(2,7)}`;
 const fmt=(n:number)=>Math.round(n).toLocaleString("ru-RU");
 const todayKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
+const exportFromKey=()=>{const d=new Date();d.setFullYear(d.getFullYear()-10);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
 
 export default function MoreContent({data,onChange,day,onDayChange,onProfile,onLogout,profileName,visible}:Props) {
   const [page,setPage]=useState<Page>("home");
@@ -131,7 +132,7 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
   async function exportBackup(){
     try{
       const token=await getSavedToken();if(!token)throw new Error("Войди в аккаунт снова.");
-      const [daily,progress]=await Promise.all([getDailyRange(token,"2000-01-01",todayKey()),getProgress(token)]);
+      const [daily,progress]=await Promise.all([getDailyRange(token,exportFromKey(),todayKey()),getProgress(token)]);
       const payload={app:"ПУТЬ",version:2,createdAt:new Date().toISOString(),appData:data,dailyEntries:daily.entries,progressData:progress.data};
       await Share.share({title:"Резервная копия ПУТЬ",message:JSON.stringify(payload)});
     }catch(e){Alert.alert("Не удалось создать копию",e instanceof Error?e.message:"Проверь интернет и попробуй ещё раз.");}
@@ -139,7 +140,7 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
   async function exportCsv(){
     try{
       const token=await getSavedToken();if(!token)throw new Error("Войди в аккаунт снова.");
-      const daily=await getDailyRange(token,"2000-01-01",todayKey());
+      const daily=await getDailyRange(token,exportFromKey(),todayKey());
       const rows=[["Дата","Приём","Продукт","Граммы","Ккал","Белки","Жиры","Углеводы","Клетчатка"]];
       for(const entry of daily.entries)for(const m of entry.data.meals)rows.push([entry.date,m.meal,m.name,String(m.grams||""),String(m.kcal),String(m.protein),String(m.fat),String(m.carbs),String(m.fiber||0)]);
       const csv=rows.map(row=>row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\\n");
