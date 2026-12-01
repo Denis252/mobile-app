@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import type { Dispatch, SetStateAction } from "react";
-import { AppData, emptyAppData, saveAppData } from "../lib/appData";
+import { AppData, normalizeAppData, saveAppData } from "../lib/appData";
 import { getMyProfile, getSavedToken, saveMyProfile } from "../lib/auth";
 import { getDailyRange, saveDailyData } from "../lib/daily";
 import { getProgress, saveProgress } from "../lib/progress";
@@ -152,7 +152,7 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
       const parsed=JSON.parse(backupText);
       const next=parsed.appData||parsed;
       if(!next||!Array.isArray(next.goals)||!Array.isArray(next.tasks)||!Array.isArray(next.shoppingList)||!Array.isArray(next.reminders)||!Array.isArray(next.customFoods)||!Array.isArray(next.customHabits)||!Array.isArray(next.favorites)||!next.settings||typeof next.settings!=="object")throw new Error("Формат файла не распознан или файл повреждён.");
-      const merged={...emptyAppData(),...next};
+      const merged=normalizeAppData(next);
       const token=await getSavedToken();if(!token)throw new Error("Войди в аккаунт снова.");
       onChange(merged);
       await saveAppData(token,merged);
