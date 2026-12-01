@@ -22,7 +22,13 @@ jobs:
         run: npm install
       - name: Install backend dependencies
         run: npm --prefix backend install
-      - name: TypeScript check
+      - name: Validate bundled food and recipe data
+        run: npm run validate:data
+      - name: Mobile TypeScript check
         run: npm run typecheck
+      - name: Backend TypeScript check
+        run: npm run typecheck:backend
+      - name: Expo diagnostics
+        run: npx expo-doctor
       - name: Android bundle export
         run: npx expo export --platform android
