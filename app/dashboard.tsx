@@ -336,10 +336,10 @@ export default function DashboardScreen() {
 
             <View style={styles.twoCols}>
               <View style={[styles.card, styles.flexCard]}>
-                <View style={styles.sectionHeading}><Text style={styles.cardTitle}>💧 Вода</Text><Text style={styles.waterPercent}>цель {fmt(appData.settings.waterGoalMl)} мл</Text></View>
+                <View style={styles.sectionHeading}><Text style={styles.cardTitle}>💧 Вода</Text><Text style={styles.waterPercent}>{appData.settings.waterGoalMl ? `ориентир ${fmt(appData.settings.waterGoalMl)} мл` : "ориентир не задан"}</Text></View>
                 <View style={styles.waterBody}>
-                  <View style={styles.bottle}><View style={[styles.waterFill, { height: `${Math.min(100, day.waterMl / appData.settings.waterGoalMl * 100)}%` }]} /></View>
-                  <View style={styles.waterNumbers}><Text style={styles.waterAmount}>{fmt(day.waterMl)} <Text style={styles.waterUnit}>мл</Text></Text><Text style={styles.helper}>объём за сегодня</Text></View>
+                  <View style={styles.bottle}><View style={[styles.waterFill, { height: `${appData.settings.waterGoalMl ? Math.min(100, day.waterMl / appData.settings.waterGoalMl * 100) : 0}%` }]} /></View>
+                  <View style={styles.waterNumbers}><Text style={styles.waterAmount}>{fmt(day.waterMl)} <Text style={styles.waterUnit}>мл</Text></Text><Text style={styles.helper}>{appData.settings.waterGoalMl ? "объём за сегодня" : "отметки без обязательной цели"}</Text></View>
                 </View>
                 <View style={styles.waterButtons}>
                   <Pressable style={styles.waterSmall} onPress={() => addWater(-250)}><Text style={styles.waterSmallText}>−250</Text></Pressable>
