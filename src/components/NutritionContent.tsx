@@ -95,10 +95,15 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     return () => { cancelled = true; clearTimeout(timer); };
   }, [historical, historicalReady, date, isToday, profileId]);
 
-  const totals = useMemo(() => current.meals.reduce((a,m) => ({
-    kcal:a.kcal+m.kcal, protein:a.protein+m.protein, fat:a.fat+m.fat, carbs:a.carbs+m.carbs,
-    fiber:a.fiber+(m.fiber ?? 0), fiberKnown:a.fiberKnown+(m.fiber!==undefined && m.fiber!==null ? 1 : 0),
-  }), {kcal:0,protein:0,fat:0,carbs:0,fiber:0,fiberKnown:0}), [current.meals]);
+  const totals = useMemo(() => current.meals.reduce((a,m) => {
+    const catalogFood=m.foodId&&!m.foodId.startsWith("my:")?FOOD_CATALOG.find(food=>food.id===m.foodId):undefined;
+    const customFood=m.foodId?.startsWith("my:")?customFoods.find(food=>food.id===m.foodId?.slice(3)):undefined;
+    const fibreKnown=catalogFood?catalogFood.fiber!==null:customFood?customFood.fiber!==null:m.fiber!==undefined&&m.fiber!==null;
+    return {
+      kcal:a.kcal+m.kcal, protein:a.protein+m.protein, fat:a.fat+m.fat, carbs:a.carbs+m.carbs,
+      fiber:a.fiber+(m.fiber ?? 0), fiberKnown:a.fiberKnown+(fibreKnown?1:0),
+    };
+  }, {kcal:0,protein:0,fat:0,carbs:0,fiber:0,fiberKnown:0}), [current.meals,customFoods]);
   const visibleMeals = useMemo(() => {
     const q = diaryQuery.trim().toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
     return current.meals.filter(m => {
