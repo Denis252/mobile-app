@@ -16,8 +16,7 @@ type RequestOptions = Omit<RequestInit, "headers"> & {
 
 /**
  * Shared typed HTTP client.
- * Keep access tokens out of this module; inject them through request options
- * once the authentication flow and secure token storage are implemented.
+ * Callers pass access tokens through request headers; this module never stores them.
  */
 export async function apiRequest<T>(
   path: string,
@@ -29,22 +28,35 @@ export async function apiRequest<T>(
     );
   }
 
-  const response = await fetch(
-    `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`,
-    {
-      ...options,
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        ...options.headers,
+  let response: Response;
+  try {
+    response = await fetch(
+      `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`,
+      {
+        ...options,
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          ...options.headers,
+        },
       },
-    },
-  );
+    );
+  } catch {
+    throw new Error("Не удалось связаться с сервером. Проверь интернет и доступность API.");
+  }
 
   if (!response.ok) {
-    const message = await response.text().catch(() => "");
+    const raw = await response.text().catch(() => "");
+    let message = "";
+    try {
+      const parsed = JSON.parse(raw) as { message?: unknown; error?: unknown };
+      if (typeof parsed.message === "string") message = parsed.message;
+      else if (typeof parsed.error === "string") message = parsed.error;
+    } catch {
+      message = raw.trim().startsWith("<") ? "" : raw.trim();
+    }
     throw new ApiError(
-      message || `API request failed with status ${response.status}`,
+      message || `Сервер вернул ошибку (HTTP ${response.status}). Попробуй ещё раз.`,
       response.status,
     );
   }
