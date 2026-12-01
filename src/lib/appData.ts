@@ -4,7 +4,7 @@ export type AppGoal = { id: string; title: string; category: string; unit: strin
 export type AppTask = { id: string; title: string; done: boolean; goalId?: string };
 export type ShoppingItem = { id: string; name: string; amount: number; unit: string; checked: boolean; emoji?: string };
 export type AppReminder = { id: string; label: string; time: string; enabled: boolean };
-export type CustomFood = { id: string; name: string; kcal: number; protein: number; fat: number; carbs: number; fiber: number };
+export type CustomFood = { id: string; name: string; kcal: number; protein: number; fat: number; carbs: number; fiber: number | null };
 export type CustomHabit = { id: string; label: string; emoji: string };
 export type AppData = {
   goals: AppGoal[]; tasks: AppTask[]; shoppingList: ShoppingItem[]; reminders: AppReminder[];
@@ -28,7 +28,7 @@ export function normalizeAppData(value: unknown): AppData {
     shoppingList: Array.isArray(raw.shoppingList) ? raw.shoppingList : fallback.shoppingList,
     reminders: Array.isArray(raw.reminders) ? raw.reminders : fallback.reminders,
     favorites: Array.isArray(raw.favorites) ? raw.favorites : fallback.favorites,
-    customFoods: Array.isArray(raw.customFoods) ? raw.customFoods : fallback.customFoods,
+    customFoods: Array.isArray(raw.customFoods) ? raw.customFoods.map(food => ({ ...food, fiber: typeof food.fiber === "number" && Number.isFinite(food.fiber) ? food.fiber : null })) : fallback.customFoods,
     customHabits: Array.isArray(raw.customHabits) ? raw.customHabits : fallback.customHabits,
     settings: { ...fallback.settings, ...(raw.settings ?? {}) },
     tipOffset: typeof raw.tipOffset === "number" && Number.isFinite(raw.tipOffset) ? raw.tipOffset : fallback.tipOffset,
