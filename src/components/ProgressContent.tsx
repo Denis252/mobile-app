@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import * as SecureStore from "expo-secure-store";
 import * as ImagePicker from "expo-image-picker";
 import { Pedometer } from "expo-sensors";
 import { getSavedToken } from "../lib/auth";
 import { getProgress, saveProgress, emptyProgress, ProgressData } from "../lib/progress";
 import { DailyData } from "../lib/daily";
 
-type Props = { history: Record<string, DailyData>; profileWeight: number | null };
+type Props = { history: Record<string, DailyData>; profileWeight: number | null; profileId: string };
 const green = "#1B5138", dark = "#0F2E22", paper = "#F3EDE2", card = "#FBF8F1", muted = "#5C6B60", line = "#DDD3BF";
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 const shiftDate = (date: string, n: number) => { const d = new Date(date+"T12:00:00"); d.setDate(d.getDate()+n); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
@@ -14,7 +15,7 @@ const fmt = (n: number, digits=0) => n.toLocaleString("ru-RU", { maximumFraction
 const niceDate = (d: string) => new Date(d+"T12:00:00").toLocaleDateString("ru-RU",{day:"numeric",month:"short"});
 const sortWeights = (a: ProgressData["weights"]) => [...a].sort((x,y)=>x.date.localeCompare(y.date));
 
-export default function ProgressContent({ history, profileWeight }: Props) {
+export default function ProgressContent({ history, profileWeight, profileId }: Props) {
   const [data,setData] = useState<ProgressData>(emptyProgress());
   const [loaded,setLoaded] = useState(false);
   const [cloudReady,setCloudReady] = useState(false);
@@ -38,36 +39,76 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   useEffect(() => {
     let active=true;
     (async()=>{
-      try {
-        const token=await getSavedToken();
-        if(!token) return;
-        const result=await getProgress(token);
-        let initial=result.data ? {...emptyProgress(),...result.data} : emptyProgress();
-        if(!initial.startWeightKg && profileWeight) initial.startWeightKg=profileWeight;
-        if(!initial.weights.length && profileWeight) initial.weights=[{date:T,kg:profileWeight,note:"Начальный вес из профиля"}];
-        if(active){setData(initial);setCloudReady(true);}
-      } catch {
-        if(active){
-          setCloudReady(false);
-          Alert.alert("Не удалось загрузить прогресс","Проверь подключение к интернету и открой вкладку ещё раз.");
+      const localKey=`putpath_progress_${profileId}`;
+      let localData:ProgressData|null=null;
+      let pendingSync=false;
+      try{
+        const raw=await SecureStore.getItemAsync(localKey);
+        if(raw){
+          const cached=JSON.parse(raw) as {data?:ProgressData;pendingSync?:boolean};
+          if(cached.data){
+            localData={...emptyProgress(),...cached.data,photos:[]};
+            pendingSync=cached.pendingSync===true;
+          }
         }
-      } finally { if(active) setLoaded(true); }
-    })();
+      }catch{ localData=null; }
+
+      const token=await getSavedToken();
+      if(!token) throw new Error("Сессия завершена. Войди снова.");
+      try{
+        const result=await getProgress(token);
+        const remoteData=result.data?{...emptyProgress(),...result.data}:null;
+        let initial=remoteData??localData??emptyProgress();
+        if(localData&&pendingSync){
+          initial={...localData,photos:remoteData?.photos??[]};
+        }
+        if(!initial.startWeightKg&&profileWeight)initial.startWeightKg=profileWeight;
+        if(!initial.weights.length&&profileWeight)initial.weights=[{date:T,kg:profileWeight,note:"Начальный вес из профиля"}];
+        if(active){setData(initial);setCloudReady(true);}
+      }catch(error){
+        const initial=localData??emptyProgress();
+        if(!initial.startWeightKg&&profileWeight)initial.startWeightKg=profileWeight;
+        if(!initial.weights.length&&profileWeight)initial.weights=[{date:T,kg:profileWeight,note:"Начальный вес из профиля"}];
+        if(active){
+          setData(initial);
+          setCloudReady(false);
+          Alert.alert("Офлайн-режим прогресса","Вес, шаги и заметки сохраняются на устройстве и синхронизируются при подключении. Фото доступны только при подключении к интернету.");
+        }
+      }
+    })().catch(error=>{
+      if(active){
+        setCloudReady(false);
+        Alert.alert("Не удалось загрузить прогресс",error instanceof Error?error.message:"Проверь подключение.");
+      }
+    }).finally(()=>{if(active)setLoaded(true);});
     return ()=>{active=false;};
-  },[profileWeight]);
+  },[profileWeight,profileId]);
 
   useEffect(()=>{
-    if(!loaded) return;
-    if(!cloudReady) return;
+    if(!loaded)return;
     let cancelled=false;
+    const localKey=`putpath_progress_${profileId}`;
+    const localData={...data,photos:[]};
     const timer=setTimeout(async()=>{
+      try{
+        await SecureStore.setItemAsync(localKey,JSON.stringify({data:localData,pendingSync:true,updatedAt:Date.now()}));
+      }catch{
+        if(!cancelled)Alert.alert("Не удалось сохранить локальный прогресс","Попробуй уменьшить число заметок или проверь хранилище устройства.");
+      }
+      if(!cloudReady||cancelled)return;
       setSaving(true);
-      try { const token=await getSavedToken(); if(token&&!cancelled) await saveProgress(token,data); }
-      catch { /* Local copy remains available; cloud sync retries on next launch. */ }
-      finally { if(!cancelled) setSaving(false); }
+      try{
+        const token=await getSavedToken();
+        if(token&&!cancelled){
+          await saveProgress(token,data);
+          await SecureStore.setItemAsync(localKey,JSON.stringify({data:localData,pendingSync:false,updatedAt:Date.now()}));
+        }
+      }catch{
+        // The local snapshot remains marked as pending and will be synced after the next successful connection.
+      }finally{if(!cancelled)setSaving(false);}
     },700);
     return ()=>{cancelled=true;clearTimeout(timer);};
-  },[data,loaded,cloudReady]);
+  },[data,loaded,cloudReady,profileId]);
 
   const weights=useMemo(()=>sortWeights(data.weights),[data.weights]);
   const currentWeight=weights.length?weights[weights.length-1].kg:null;
@@ -153,6 +194,7 @@ export default function ProgressContent({ history, profileWeight }: Props) {
     setData(p=>({...p,notes:[...p.notes,{id:`${Date.now()}`,date:T,text}]}));setNoteInput("");
   }
   async function addPhoto(){
+    if(!cloudReady){Alert.alert("Фото требуют подключения","Подключись к интернету, чтобы загрузить снимок в облако. Вес, шаги и заметки можно записывать офлайн.");return;}
     const permission=await ImagePicker.requestMediaLibraryPermissionsAsync();
     if(!permission.granted){Alert.alert("Нужен доступ к фото","Разреши доступ к медиатеке, чтобы добавить снимок.");return;}
     const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],allowsEditing:true,preferredAssetRepresentationMode:ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,quality:0.35,base64:true});
