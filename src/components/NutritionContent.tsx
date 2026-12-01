@@ -131,7 +131,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     updateCurrent(p=>({...p,meals:[...p.meals,...entries]}));setPlanOpen(false);
   }
   function openAdd(type: (typeof mealTypes)[number] = "Обед") {
-    setMealType(type); setMode("search"); setQuery(""); setCategory("Все"); setSelected(null); setAmount("100"); setModal(true);
+    setEditingMeal(null); setMealType(type); setMode("search"); setQuery(""); setCategory("Все"); setSelected(null); setAmount("100"); setModal(true);
   }
   function selectFood(food: FoodRecord | CustomFood) {
     setSelected(food);
@@ -273,8 +273,8 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
         <Pressable style={s.primary} onPress={addDayPlan}><Text style={s.primaryText}>Добавить все блюда в дневник</Text></Pressable>
       </View></View>
     </Modal>
-    <Modal visible={modal} transparent animationType="slide" onRequestClose={()=>setModal(false)}>
-      <View style={s.modalRoot}><Pressable style={s.scrim} onPress={()=>setPlanOpen(false)}/><View style={s.sheet}>
+    <Modal visible={modal} transparent animationType="slide" onRequestClose={()=>{setModal(false);setEditingMeal(null);setSelected(null);}}>
+      <View style={s.modalRoot}><Pressable style={s.scrim} onPress={()=>{setModal(false);setEditingMeal(null);setSelected(null);}}/><View style={s.sheet}>
         <View style={s.handle}/><View style={s.modalHeader}><Text style={s.modalTitle}>{editingMeal?"Запись дневника":"Добавить еду"}</Text><Pressable onPress={()=>{setModal(false);setEditingMeal(null);setSelected(null);}}><Text style={s.close}>✕</Text></Pressable></View>
         <ScrollView keyboardShouldPersistTaps="handled">
           <View style={s.modeRow}>{([{v:"search",l:"🔎 Каталог"},{v:"custom",l:"✍️ Свой продукт"},{v:"my",l:"💙 Мои"}] as const).map(m=><Pressable key={m.v} onPress={()=>{setMode(m.v);setSelected(null)}} style={[s.mode,m.v===mode&&s.modeOn]}><Text style={[s.modeText,m.v===mode&&s.modeTextOn]}>{m.l}</Text></Pressable>)}</View>
