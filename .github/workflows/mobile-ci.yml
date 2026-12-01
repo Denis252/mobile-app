@@ -28,6 +28,8 @@ jobs:
         run: npm run typecheck
       - name: Backend TypeScript check
         run: npm run typecheck:backend
+      - name: Backend unit tests
+        run: npm --prefix backend test
       - name: Expo diagnostics
         run: npx expo-doctor
       - name: Android bundle export
