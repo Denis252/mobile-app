@@ -9,12 +9,12 @@ export type CustomHabit = { id: string; label: string; emoji: string };
 export type AppData = {
   goals: AppGoal[]; tasks: AppTask[]; shoppingList: ShoppingItem[]; reminders: AppReminder[];
   favorites: string[]; customFoods: CustomFood[]; customHabits: CustomHabit[];
-  settings: { theme: "forest" | "light" | "dark"; accent: "green" | "blue" | "amber"; waterGoalMl: number };
+  settings: { theme: "forest" | "light" | "dark"; accent: "green" | "blue" | "amber"; waterGoalMl: number | null };
   tipOffset: number;
 };
 export const emptyAppData = (): AppData => ({
   goals: [], tasks: [], shoppingList: [], reminders: [], favorites: [], customFoods: [], customHabits: [],
-  settings: { theme: "forest", accent: "green", waterGoalMl: 2500 }, tipOffset: 0,
+  settings: { theme: "forest", accent: "green", waterGoalMl: null }, tipOffset: 0,
 });
 export async function getAppData(token: string) {
   return apiRequest<{ data: AppData | null; updatedAt: string | null }>("/app-data", { headers: { Authorization: `Bearer ${token}` } });
