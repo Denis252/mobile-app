@@ -13,7 +13,7 @@ const appDataSchema = z.object({
   favorites: z.array(z.string().max(100)).max(500),
   customFoods: z.array(z.object({ id, name: z.string().trim().min(1).max(120), kcal: z.number().finite().min(0).max(1000), protein: z.number().finite().min(0).max(500), fat: z.number().finite().min(0).max(500), carbs: z.number().finite().min(0).max(500), fiber: z.number().finite().min(0).max(500) })).max(300),
   customHabits: z.array(z.object({ id, label: z.string().trim().min(1).max(60), emoji: z.string().max(12) })).max(30),
-  settings: z.object({ theme: z.enum(["forest", "light", "dark"]), accent: z.enum(["green", "blue", "amber"]), waterGoalMl: z.number().int().min(500).max(10000) }),
+  settings: z.object({ theme: z.enum(["forest", "light", "dark"]), accent: z.enum(["green", "blue", "amber"]), waterGoalMl: z.number().int().min(500).max(10000).nullable() }),
   tipOffset: z.number().int().min(0).max(10000),
 });
 
