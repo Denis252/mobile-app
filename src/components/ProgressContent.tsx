@@ -21,11 +21,13 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   const [weightInput,setWeightInput] = useState("");
   const [goalInput,setGoalInput] = useState("");
   const [stepInput,setStepInput] = useState("");
+  const [stepGoalInput,setStepGoalInput] = useState("");
   const [noteInput,setNoteInput] = useState("");
   const [range,setRange] = useState<"7"|"30"|"90"|"all">("30");
   const [summaryRange,setSummaryRange] = useState<"7"|"30">("7");
   const [compareSlot,setCompareSlot] = useState<"a"|"b">("a");
   const pedometerSub = useRef<ReturnType<typeof Pedometer.watchStepCount> | null>(null);
+  const pedometerBase = useRef(0);
   const [saving,setSaving] = useState(false);
   const [sensor,setSensor] = useState(false);
   const [compare,setCompare] = useState(false);
@@ -135,14 +137,15 @@ export default function ProgressContent({ history, profileWeight }: Props) {
   }
   function saveTargets(){
     const goal=goalInput.trim()?Number(goalInput.replace(",",".")):data.goalWeightKg;
-    const steps=stepInput.trim()?Number(stepInput):data.stepGoal;
+    const steps=stepGoalInput.trim()?Number(stepGoalInput):data.stepGoal;
     if(goal!==null&&(!Number.isFinite(goal)||goal<20||goal>500)){Alert.alert("Проверь цель","Вес цели должен быть от 20 до 500 кг.");return;}
     if(!Number.isInteger(steps)||steps<500||steps>100000){Alert.alert("Проверь шаги","Цель шагов должна быть от 500 до 100 000.");return;}
-    setData(p=>({...p,goalWeightKg:goal,stepGoal:steps}));setGoalInput("");setStepInput("");
+    setData(p=>({...p,goalWeightKg:goal,stepGoal:steps}));setGoalInput("");setStepGoalInput("");
   }
   function addSteps(){
     const n=Number(stepInput);
     if(!Number.isInteger(n)||n<1||n>100000){Alert.alert("Проверь шаги","Добавь от 1 до 100 000 шагов.");return;}
+    if(sensor) pedometerBase.current += n;
     setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:(p.stepsByDate[T]||0)+n}}));setStepInput("");
   }
   function addNote(){
@@ -165,8 +168,8 @@ export default function ProgressContent({ history, profileWeight }: Props) {
       if(!available){Alert.alert("Шагомер недоступен","На этом устройстве датчик шагов не поддерживается. Можно добавлять шаги вручную.");return;}
       const permission=await Pedometer.requestPermissionsAsync();
       if(!permission.granted){Alert.alert("Нет разрешения","Разреши доступ к данным движения в настройках устройства.");return;}
-      const base=stepsToday;
-      pedometerSub.current=Pedometer.watchStepCount(result=>setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:base+result.steps}})));
+      pedometerBase.current=stepsToday;
+      pedometerSub.current=Pedometer.watchStepCount(result=>setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:pedometerBase.current+result.steps}})));
       setSensor(true);
       Alert.alert("Шагомер включён","Подсчёт работает, пока приложение активно. Для фонового подсчёта нужна отдельная настройка.");
     }catch{Alert.alert("Не удалось включить шагомер","Добавь шаги вручную — они тоже сохраняются в облаке.");}
@@ -191,7 +194,7 @@ export default function ProgressContent({ history, profileWeight }: Props) {
         {shownWeights.slice(-14).map((w,i)=><View key={w.date} style={s.barCol}><Text style={s.barVal}>{fmt(w.kg,1)}</Text><View style={s.barTrack}><View style={[s.bar,{height:`${Math.max(8,((w.kg-(minW-1))/Math.max(1,maxW-minW+2))*100)}%`}]}/></View><Text style={s.barDate}>{niceDate(w.date)}</Text></View>)}
       </View>}
       <View style={s.rowInput}><TextInput style={s.input} value={weightInput} onChangeText={setWeightInput} placeholder="Вес, кг" keyboardType="decimal-pad"/><Pressable style={s.button} onPress={addWeight}><Text style={s.buttonText}>＋ Записать вес</Text></Pressable></View>
-      <View style={s.rowInput}><TextInput style={s.input} value={goalInput} onChangeText={setGoalInput} placeholder={data.goalWeightKg? `Цель: ${fmt(data.goalWeightKg,1)} кг`:"Целевой вес, кг"} keyboardType="decimal-pad"/><TextInput style={s.input} value={stepInput} onChangeText={setStepInput} placeholder={`Шаги (цель ${fmt(data.stepGoal)})`} keyboardType="number-pad"/></View>
+      <View style={s.rowInput}><TextInput style={s.input} value={goalInput} onChangeText={setGoalInput} placeholder={data.goalWeightKg? `Цель: ${fmt(data.goalWeightKg,1)} кг`:"Целевой вес, кг"} keyboardType="decimal-pad"/><TextInput style={s.input} value={stepGoalInput} onChangeText={setStepGoalInput} placeholder={`Новая цель шагов (${fmt(data.stepGoal)})`} keyboardType="number-pad"/></View>
       <Pressable style={s.outline} onPress={saveTargets}><Text style={s.outlineText}>Сохранить цели</Text></Pressable>
       {saving&&<Text style={s.saveText}>Сохраняем в облако…</Text>}
     </View>
@@ -219,7 +222,7 @@ export default function ProgressContent({ history, profileWeight }: Props) {
     <View style={s.card}>
       <View style={s.cardHead}><Text style={s.cardTitle}>👟 Шагомер</Text><Text style={s.muted}>{sensor?"считает":"сегодня"}</Text></View>
       <Text style={s.big}>{fmt(stepsToday)} шагов</Text><View style={s.track}><View style={[s.fill,{width:`${Math.min(100,stepsToday/data.stepGoal*100)}%`}]}/></View>
-      <Text style={s.hint}>Цель {fmt(data.stepGoal)} · примерно {fmt(stepsToday*.04)} ккал активности</Text>
+      <Text style={s.hint}>Цель {fmt(data.stepGoal)} · выполнено {Math.round(stepsToday/data.stepGoal*100)}% от ориентира. Расход энергии не оцениваем: он зависит от индивидуальных факторов.</Text>
       <View style={s.rowInput}><TextInput style={s.input} value={stepInput} onChangeText={setStepInput} placeholder="Добавить шаги вручную" keyboardType="number-pad"/><Pressable style={s.button} onPress={addSteps}><Text style={s.buttonText}>＋ Добавить</Text></Pressable></View>
       <Pressable style={s.outline} onPress={togglePedometer}><Text style={s.outlineText}>{sensor?"⏸ Остановить шагомер":"▶ Включить шагомер"}</Text></Pressable>
     </View>
