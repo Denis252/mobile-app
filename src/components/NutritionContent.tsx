@@ -96,8 +96,9 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   }, [historical, historicalReady, date, isToday, profileId]);
 
   const totals = useMemo(() => current.meals.reduce((a,m) => ({
-    kcal:a.kcal+m.kcal, protein:a.protein+m.protein, fat:a.fat+m.fat, carbs:a.carbs+m.carbs, fiber:a.fiber+(m.fiber||0),
-  }), {kcal:0,protein:0,fat:0,carbs:0,fiber:0}), [current.meals]);
+    kcal:a.kcal+m.kcal, protein:a.protein+m.protein, fat:a.fat+m.fat, carbs:a.carbs+m.carbs,
+    fiber:a.fiber+(m.fiber ?? 0), fiberKnown:a.fiberKnown+(m.fiber!==undefined && m.fiber!==null ? 1 : 0),
+  }), {kcal:0,protein:0,fat:0,carbs:0,fiber:0,fiberKnown:0}), [current.meals]);
   const visibleMeals = useMemo(() => {
     const q = diaryQuery.trim().toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
     return current.meals.filter(m => {
@@ -152,7 +153,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       const grams = meal.grams && meal.grams > 0 ? meal.grams : 100;
       food = { id: meal.id, name: meal.name, kcal: meal.kcal * 100 / grams,
         protein: meal.protein * 100 / grams, fat: meal.fat * 100 / grams,
-        carbs: meal.carbs * 100 / grams, fiber: (meal.fiber || 0) * 100 / grams };
+        carbs: meal.carbs * 100 / grams, fiber: meal.fiber == null ? null : meal.fiber * 100 / grams };
     }
     setEditingMeal(meal);
     setSelected(food);
@@ -174,7 +175,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       brand: "brand" in selected ? selected.brand : "",
       grams, unit: "г", kcal: selected.kcal*grams/100,
       protein: selected.protein*grams/100, fat: selected.fat*grams/100,
-      carbs: selected.carbs*grams/100, fiber: selected.fiber*grams/100,
+      carbs: selected.carbs*grams/100, fiber: selected.fiber===null ? undefined : selected.fiber*grams/100,
       meal: mealType, createdAt: Date.now(),
     };
     updateCurrent(p => ({...p, meals: editingMeal
@@ -183,11 +184,12 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     setSelected(null); setEditingMeal(null); setModal(false);
   }
   function addCustomFood() {
-    const vals=[customKcal,customProtein||"0",customFat||"0",customCarbs||"0",customFiber||"0"].map(parse);
-    if (!customName.trim() || !Number.isFinite(vals[0]) || vals.some(v=>!Number.isFinite(v)||v<0||v>1000)) {
-      Alert.alert("Проверь продукт","Укажи название и корректные значения на 100 г."); return;
+    const vals=[customKcal,customProtein||"0",customFat||"0",customCarbs||"0"].map(parse);
+    const fiber = customFiber.trim() ? parse(customFiber) : null;
+    if (!customName.trim() || vals.some(v=>!Number.isFinite(v)||v<0||v>1000) || (fiber!==null&&(!Number.isFinite(fiber)||fiber<0||fiber>1000))) {
+      Alert.alert("Проверь продукт","Укажи название и корректные значения на 100 г. Клетчатку можно оставить пустой, если данных нет."); return;
     }
-    const item: CustomFood = {id:`${Date.now()}`,name:customName.trim(),kcal:vals[0],protein:vals[1],fat:vals[2],carbs:vals[3],fiber:vals[4]};
+    const item: CustomFood = {id:`${Date.now()}`,name:customName.trim(),kcal:vals[0],protein:vals[1],fat:vals[2],carbs:vals[3],fiber};
     const next=[item,...customFoods].slice(0,300);
     onCustomFoodsChange(next);
     setSelected(item); setMode("quick"); setAmount("100");
@@ -239,7 +241,8 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       </View>
       {!isToday&&<Pressable onPress={()=>setDate(today)}><Text style={s.link}>Вернуться к сегодня</Text></Pressable>}
       <View style={s.totalsHero}><Text style={s.totalKcal}>{fmt(totals.kcal)} <Text style={s.totalUnit}>ккал</Text></Text><Text style={s.totalHint}>записано за день · {current.meals.length} записей</Text></View>
-      <Macro label="Белки" value={totals.protein} color="#4C8DF5"/><Macro label="Жиры" value={totals.fat} color="#D9569C"/><Macro label="Углеводы" value={totals.carbs} color="#F2A93B"/><Macro label="Клетчатка" value={totals.fiber} color="#6BBF59"/>
+      <Macro label="Белки" value={totals.protein} color="#4C8DF5"/><Macro label="Жиры" value={totals.fat} color="#D9569C"/><Macro label="Углеводы" value={totals.carbs} color="#F2A93B"/><Macro label="Клетчатка" value={current.meals.length===0||totals.fiberKnown===0?null:totals.fiber} color="#6BBF59"/>
+      {current.meals.length>0&&totals.fiberKnown<current.meals.length&&<Text style={s.hint}>Клетчатка указана для {totals.fiberKnown} из {current.meals.length} записей. Итог частичный; отсутствие данных не означает 0 г.</Text>}
       <View style={s.actions}><Action label="⧉ Копировать вчера" onPress={copyYesterday}/><Action label="🗑 Очистить день" onPress={clearDay}/></View>
       {busy&&<View style={s.busy}><ActivityIndicator color={T}/><Text style={s.hint}>Загружаем записи…</Text></View>}
       {saving&&<Text style={s.save}>Сохраняем изменения…</Text>}
@@ -302,12 +305,12 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
             <Text style={s.fieldLabel}>Название продукта</Text><TextInput value={customName} onChangeText={setCustomName} style={s.input} placeholder="Например, йогурт с упаковки"/>
             <Text style={s.fieldLabel}>На 100 г · калории</Text><TextInput value={customKcal} onChangeText={setCustomKcal} keyboardType="decimal-pad" style={s.input} placeholder="Ккал"/>
             <View style={s.two}><Field label="Белки, г" value={customProtein} onChangeText={setCustomProtein}/><Field label="Жиры, г" value={customFat} onChangeText={setCustomFat}/></View>
-            <View style={s.two}><Field label="Углеводы, г" value={customCarbs} onChangeText={setCustomCarbs}/><Field label="Клетчатка, г" value={customFiber} onChangeText={setCustomFiber}/></View>
+            <View style={s.two}><Field label="Углеводы, г" value={customCarbs} onChangeText={setCustomCarbs}/><Field label="Клетчатка, г · необязательно" value={customFiber} onChangeText={setCustomFiber}/></View>
             <Pressable style={s.primary} onPress={addCustomFood}><Text style={s.primaryText}>Сохранить продукт и продолжить</Text></Pressable>
           </View>}
           {selected&&<View>
             <Text style={s.selectedName}>{selected.name}</Text>
-            <Text style={s.hint}>Пищевая ценность на 100 г: {fmt(selected.kcal)} ккал · Б {fmt(selected.protein)} · Ж {fmt(selected.fat)} · У {fmt(selected.carbs)}</Text>
+            <Text style={s.hint}>Пищевая ценность на 100 г: {fmt(selected.kcal)} ккал · Б {fmt(selected.protein)} · Ж {fmt(selected.fat)} · У {fmt(selected.carbs)} · клетчатка {selected.fiber===null?"нет данных":`${fmt(selected.fiber)} г`}</Text>
             <Text style={s.fieldLabel}>Количество, {"pieceGrams" in selected && selected.pieceGrams ? (selected.pieceName || "шт.") : "г"}</Text><TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={s.input}/>
             <Text style={s.fieldLabel}>Приём пищи</Text><View style={s.modeRow}>{mealTypes.map(t=><Pressable key={t} onPress={()=>setMealType(t)} style={[s.mode,mealType===t&&s.modeOn]}><Text style={[s.modeText,mealType===t&&s.modeTextOn]}>{t}</Text></Pressable>)}</View>
             <Text style={s.fieldLabel}>Дата</Text><View style={s.dateEditRow}><Text style={s.dateEditText}>{new Date(date+"T12:00:00").toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"})}</Text></View>
@@ -322,8 +325,8 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   </View>;
 }
 
-function Macro({label,value,color}:{label:string;value:number;color:string}) {
-  return <View style={s.macro}><View style={s.macroHead}><Text style={s.macroLabel}>{label}</Text><Text style={s.macroValue}>{fmt(value)} г</Text></View><View style={s.track}><View style={[s.fill,{width:`${Math.min(100,value/120*100)}%`,backgroundColor:color}]}/></View></View>;
+function Macro({label,value,color}:{label:string;value:number|null;color:string}) {
+  return <View style={s.macro}><View style={s.macroHead}><Text style={s.macroLabel}>{label}</Text><Text style={s.macroValue}>{value===null?"—":`${fmt(value)} г`}</Text></View><View style={s.track}><View style={[s.fill,{width:`${Math.min(100,(value??0)/120*100)}%`,backgroundColor:color}]}/></View></View>;
 }
 function Action({label,onPress}:{label:string;onPress:()=>void}) { return <Pressable onPress={onPress} style={s.action}><Text style={s.actionText}>{label}</Text></Pressable>; }
 function Field({label,value,onChangeText}:{label:string;value:string;onChangeText:(v:string)=>void}) { return <View style={{flex:1}}><Text style={s.fieldLabel}>{label}</Text><TextInput value={value} onChangeText={onChangeText} keyboardType="decimal-pad" style={s.input}/></View>; }
