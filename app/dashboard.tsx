@@ -9,7 +9,7 @@ import { getDailyData, getDailyRange, saveDailyData, DailyData } from "../src/li
 import ProgressContent from "../src/components/ProgressContent";
 import NutritionContent from "../src/components/NutritionContent";
 import MoreContent from "../src/components/MoreContent";
-import { AppData, emptyAppData, getAppData, saveAppData } from "../src/lib/appData";
+import { AppData, emptyAppData, normalizeAppData, getAppData, saveAppData } from "../src/lib/appData";
 
 type Tab = "today" | "nutrition" | "progress" | "more";
 type Meal = { id: string; name: string; kcal: number; protein: number; fat: number; carbs: number; meal: string; createdAt: number };
@@ -92,12 +92,12 @@ export default function DashboardScreen() {
         let initialAppData = emptyAppData();
         const savedAppData = await SecureStore.getItemAsync(`putpath_appdata_${data.id}`);
         if (savedAppData) {
-          try { initialAppData = { ...emptyAppData(), ...JSON.parse(savedAppData) }; }
+          try { initialAppData = normalizeAppData(JSON.parse(savedAppData)); }
           catch { initialAppData = emptyAppData(); }
         }
         try {
           const cloudAppData = await getAppData(token);
-          if (cloudAppData.data) initialAppData = { ...emptyAppData(), ...cloudAppData.data };
+          if (cloudAppData.data) initialAppData = normalizeAppData(cloudAppData.data);
           else if (savedAppData) await saveAppData(token, initialAppData);
         } catch { /* Keep local settings when the API is offline. */ }
         if (active) { setAppData(initialAppData); setAppDataReady(true); }
