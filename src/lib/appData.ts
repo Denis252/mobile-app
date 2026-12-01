@@ -16,6 +16,25 @@ export const emptyAppData = (): AppData => ({
   goals: [], tasks: [], shoppingList: [], reminders: [], favorites: [], customFoods: [], customHabits: [],
   settings: { theme: "forest", accent: "green", waterGoalMl: null }, tipOffset: 0,
 });
+export function normalizeAppData(value: unknown): AppData {
+  const fallback = emptyAppData();
+  if (!value || typeof value !== "object" || Array.isArray(value)) return fallback;
+  const raw = value as Partial<AppData>;
+  return {
+    ...fallback,
+    ...raw,
+    goals: Array.isArray(raw.goals) ? raw.goals : fallback.goals,
+    tasks: Array.isArray(raw.tasks) ? raw.tasks : fallback.tasks,
+    shoppingList: Array.isArray(raw.shoppingList) ? raw.shoppingList : fallback.shoppingList,
+    reminders: Array.isArray(raw.reminders) ? raw.reminders : fallback.reminders,
+    favorites: Array.isArray(raw.favorites) ? raw.favorites : fallback.favorites,
+    customFoods: Array.isArray(raw.customFoods) ? raw.customFoods : fallback.customFoods,
+    customHabits: Array.isArray(raw.customHabits) ? raw.customHabits : fallback.customHabits,
+    settings: { ...fallback.settings, ...(raw.settings ?? {}) },
+    tipOffset: typeof raw.tipOffset === "number" && Number.isFinite(raw.tipOffset) ? raw.tipOffset : fallback.tipOffset,
+  };
+}
+
 export async function getAppData(token: string) {
   return apiRequest<{ data: AppData | null; updatedAt: string | null }>("/app-data", { headers: { Authorization: `Bearer ${token}` } });
 }
