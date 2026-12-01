@@ -41,9 +41,18 @@ export const FOOD_CATALOG: FoodRecord[] = rows.map((r) => ({
 export function searchFoods(query: string, category = "Все", limit = 60): FoodRecord[] {
   const q = normalize(query);
   const terms = q.split(/\s+/).filter(Boolean);
-  if (!terms.length) return FOOD_CATALOG.filter((food) => category === "Все" || category === food.category).slice(0, limit);
+  const inCategory = (food: FoodRecord) => category === "Все" || category === food.category ||
+    (category === "Завтрак" && /овся|каша|яйц|творог/.test(normalize(food.name)));
+  if (!terms.length) {
+    const filtered = FOOD_CATALOG.filter(inCategory);
+    if (category === "Все") {
+      const popular = filtered.filter(food => /яблок|банан|яйц|куриц|рис|греч|овся|творог|огурц|томат/.test(normalize(food.name)));
+      return popular.slice(0, limit);
+    }
+    return filtered.sort((a,b) => a.name.localeCompare(b.name, "ru")).slice(0, limit);
+  }
   return FOOD_CATALOG
-    .filter((food) => category === "Все" || category === food.category || (category === "Завтрак" && /овся|каша|яйц|творог/.test(normalize(food.name))))
+    .filter(inCategory)
     .map((food) => {
       const name = normalize(food.name);
       const brand = normalize(food.brand);
