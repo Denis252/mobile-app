@@ -79,7 +79,7 @@ router.get("/:date", async (req, res, next) => {
 });
 
 router.put("/:date", async (req, res, next) => {
-  if (!datePattern.test(req.params.date)) {
+  if (!isValidIsoDate(req.params.date)) {
     res.status(400).json({ message: "Неверный формат даты. Используйте ГГГГ-ММ-ДД." });
     return;
   }
