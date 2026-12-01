@@ -2,9 +2,9 @@ import { Router } from "express";
 import { z } from "zod";
 import { db } from "../db";
 import { requireAuth } from "../middleware/auth";
+import { isValidIsoDate } from "../utils/date";
 
 const router = Router();
-const datePattern = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const daySchema = z.object({
   waterMl: z.number().int().min(0).max(20000),
   mood: z.enum(["good", "normal", "low", "tense"]).nullable(),
@@ -32,8 +32,13 @@ router.use(requireAuth);
 router.get("/", async (req, res, next) => {
   const from = String(req.query.from || "");
   const to = String(req.query.to || "");
-  if (!datePattern.test(from) || !datePattern.test(to) || from > to) {
+  if (!isValidIsoDate(from) || !isValidIsoDate(to) || from > to) {
     res.status(400).json({ message: "Укажите корректный диапазон дат from и to." });
+    return;
+  }
+  const rangeDays = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+  if (rangeDays > 3660) {
+    res.status(400).json({ message: "За один запрос можно получить не более 10 лет истории." });
     return;
   }
   try {
@@ -50,7 +55,7 @@ router.get("/", async (req, res, next) => {
 });
 
 router.get("/:date", async (req, res, next) => {
-  if (!datePattern.test(req.params.date)) {
+  if (!isValidIsoDate(req.params.date)) {
     res.status(400).json({ message: "Неверный формат даты. Используйте ГГГГ-ММ-ДД." });
     return;
   }
