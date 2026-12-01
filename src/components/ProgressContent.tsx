@@ -89,13 +89,12 @@ export default function ProgressContent({ history, profileWeight, profileId }: P
     let cancelled=false;
     const localKey=`putpath_progress_${profileId}`;
     const localData={...data,photos:[]};
+    SecureStore.setItemAsync(localKey,JSON.stringify({data:localData,pendingSync:true,updatedAt:Date.now()})).catch(()=>{
+      if(!cancelled)Alert.alert("Не удалось сохранить локальный прогресс","Проверь хранилище устройства.");
+    });
+    if(!cloudReady)return;
     const timer=setTimeout(async()=>{
-      try{
-        await SecureStore.setItemAsync(localKey,JSON.stringify({data:localData,pendingSync:true,updatedAt:Date.now()}));
-      }catch{
-        if(!cancelled)Alert.alert("Не удалось сохранить локальный прогресс","Попробуй уменьшить число заметок или проверь хранилище устройства.");
-      }
-      if(!cloudReady||cancelled)return;
+      if(cancelled)return;
       setSaving(true);
       try{
         const token=await getSavedToken();
