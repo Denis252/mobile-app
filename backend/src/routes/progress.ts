@@ -2,11 +2,12 @@ import { Router } from "express";
 import { z } from "zod";
 import { db } from "../db";
 import { requireAuth } from "../middleware/auth";
+import { isValidIsoDate } from "../utils/date";
 
 const router = Router();
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const weightSchema = z.object({
-  date: z.string().regex(datePattern),
+  date: z.string().refine(isValidIsoDate, "Укажите существующую дату в формате ГГГГ-ММ-ДД."),
   kg: z.number().finite().min(20).max(500),
   note: z.string().max(160).optional(),
 });
@@ -26,7 +27,7 @@ const progressSchema = z.object({
   goalWeightKg: z.number().finite().min(20).max(500).nullable(),
   stepGoal: z.number().int().min(500).max(100000),
   weights: z.array(weightSchema).max(1000),
-  stepsByDate: z.record(z.string().regex(datePattern), z.number().int().min(0).max(100000)),
+  stepsByDate: z.record(z.string().refine(isValidIsoDate, "Укажите существующую дату."), z.number().int().min(0).max(100000)),
   notes: z.array(noteSchema).max(500),
   photos: z.array(photoSchema).max(12),
 });
