@@ -28,6 +28,8 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   const [modal, setModal] = useState(false);
   const [mode, setMode] = useState<"search"|"custom"|"quick"|"my">("search");
   const [query, setQuery] = useState("");
+  const [diaryQuery, setDiaryQuery] = useState("");
+  const [editingMeal, setEditingMeal] = useState<DailyMeal | null>(null);
   const [category, setCategory] = useState("Все");
   const [selected, setSelected] = useState<FoodRecord | CustomFood | null>(null);
   const [amount, setAmount] = useState("100");
@@ -96,11 +98,14 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   const totals = useMemo(() => current.meals.reduce((a,m) => ({
     kcal:a.kcal+m.kcal, protein:a.protein+m.protein, fat:a.fat+m.fat, carbs:a.carbs+m.carbs, fiber:a.fiber+(m.fiber||0),
   }), {kcal:0,protein:0,fat:0,carbs:0,fiber:0}), [current.meals]);
-  const visibleMeals = useMemo(() => current.meals.filter(m => {
-    if (filter === "all") return true;
-    if (filter === "my") return !!m.foodId?.startsWith("my:");
-    return m.meal === filter;
-  }).sort((a,b) => a.createdAt-b.createdAt), [current.meals,filter]);
+  const visibleMeals = useMemo(() => {
+    const q = diaryQuery.trim().toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
+    return current.meals.filter(m => {
+      const byFilter = filter === "all" || (filter === "my" ? !!m.foodId?.startsWith("my:") : m.meal === filter);
+      const haystack = `${m.name} ${m.meal} ${m.brand || ""}`.toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
+      return byFilter && (!q || haystack.includes(q));
+    }).sort((a,b) => a.createdAt-b.createdAt);
+  }, [current.meals,filter,diaryQuery]);
   const searchResults = useMemo(() => searchFoods(query, category, 45), [query,category]);
   const myResults = useMemo(() => {
     const q=query.trim().toLocaleLowerCase("ru-RU");
@@ -132,6 +137,24 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     setSelected(food);
     setAmount("pieceGrams" in food && food.pieceGrams ? "1" : "100");
   }
+  function editMeal(meal: DailyMeal) {
+    let food: FoodRecord | CustomFood | undefined;
+    if (meal.foodId?.startsWith("my:")) food = customFoods.find(item => item.id === meal.foodId?.slice(3));
+    else if (meal.foodId) food = FOOD_CATALOG.find(item => item.id === meal.foodId);
+    if (!food) {
+      const grams = meal.grams && meal.grams > 0 ? meal.grams : 100;
+      food = { id: meal.id, name: meal.name, kcal: meal.kcal * 100 / grams,
+        protein: meal.protein * 100 / grams, fat: meal.fat * 100 / grams,
+        carbs: meal.carbs * 100 / grams, fiber: (meal.fiber || 0) * 100 / grams };
+    }
+    setEditingMeal(meal);
+    setSelected(food);
+    setMealType((mealTypes as readonly string[]).includes(meal.meal) ? meal.meal as (typeof mealTypes)[number] : "Обед");
+    setAmount(String(meal.grams && meal.grams > 0 ? meal.grams : 100));
+    setMode("search");
+    setModal(true);
+  }
+
   function addSelected() {
     if (!selected) return;
     const quantity = parse(amount);
@@ -147,8 +170,10 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       carbs: selected.carbs*grams/100, fiber: selected.fiber*grams/100,
       meal: mealType, createdAt: Date.now(),
     };
-    updateCurrent(p => ({...p, meals:[...p.meals,meal]}));
-    setSelected(null); setModal(false);
+    updateCurrent(p => ({...p, meals: editingMeal
+      ? p.meals.map(item => item.id === editingMeal.id ? { ...meal, id: editingMeal.id, createdAt: editingMeal.createdAt } : item)
+      : [...p.meals,meal]}));
+    setSelected(null); setEditingMeal(null); setModal(false);
   }
   function addCustomFood() {
     const vals=[customKcal,customProtein||"0",customFat||"0",customCarbs||"0",customFiber||"0"].map(parse);
@@ -187,6 +212,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   function removeMeal(id:string) {
     updateCurrent(p=>({...p,meals:p.meals.filter(m=>m.id!==id)}));
     setSelectedIds(ids=>ids.filter(x=>x!==id));
+    if (editingMeal?.id === id) { setEditingMeal(null); setSelected(null); setModal(false); }
   }
   function toggleMealSelection(id:string) {
     setSelectedIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);
@@ -212,14 +238,29 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       {saving&&<Text style={s.save}>Сохраняем изменения…</Text>}
     </View>
     <View style={s.card}>
-      <View style={s.sectionHead}><Text style={s.cardTitle}>Приёмы пищи</Text><View style={{flexDirection:"row",gap:10}}><Pressable onPress={()=>{setSelectMode(v=>!v);setSelectedIds([]);}}><Text style={s.link}>{selectMode?"Отмена":"Выбрать"}</Text></Pressable><Pressable onPress={generateDayPlan}><Text style={s.link}>✨ Меню</Text></Pressable><Pressable onPress={()=>openAdd()}><Text style={s.link}>＋ Добавить</Text></Pressable></View></View>
+      <View style={s.sectionHead}><Text style={s.cardTitle}>Дневник еды</Text><View style={{flexDirection:"row",gap:10}}><Pressable onPress={()=>{setSelectMode(v=>!v);setSelectedIds([]);}}><Text style={s.link}>{selectMode?"Отмена":"☑ Выбрать"}</Text></Pressable><Pressable onPress={generateDayPlan}><Text style={s.link}>✨ Меню</Text></Pressable></View></View>
+      <TextInput value={diaryQuery} onChangeText={setDiaryQuery} placeholder="🔎 Поиск по дневнику…" placeholderTextColor={muted} style={s.input}/>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
         {([{v:"all",l:"Все"},{v:"Завтрак",l:"🌅 Завтрак"},{v:"Обед",l:"☀️ Обед"},{v:"Ужин",l:"🌙 Ужин"},{v:"Перекус",l:"🍏 Перекус"},{v:"my",l:"💙 Мои"}] as const).map(f=><Pressable key={f.v} onPress={()=>setFilter(f.v)} style={[s.filter,filter===f.v&&s.filterOn]}><Text style={[s.filterText,filter===f.v&&s.filterTextOn]}>{f.l}</Text></Pressable>)}
       </ScrollView>
-      {visibleMeals.length===0?<Text style={s.empty}>В этой категории пока нет записей. Добавь продукт из каталога или создай свой.</Text>:visibleMeals.map(m=><Pressable key={m.id} onPress={()=>selectMode&&toggleMealSelection(m.id)} style={[s.mealRow,selectMode&&selectedIds.includes(m.id)&&{backgroundColor:"#E7F0E2"}]}>
-        <View style={{flex:1}}><Text style={s.mealName}>{m.name}</Text><Text style={s.mealMeta}>{m.meal} · {m.grams?fmt(m.grams)+" г · ":""}Б {fmt(m.protein)} · Ж {fmt(m.fat)} · У {fmt(m.carbs)}</Text></View>
-        <View style={{alignItems:"flex-end"}}><Text style={s.mealKcal}>{fmt(m.kcal)} ккал</Text>{selectMode?<Text style={s.link}>{selectedIds.includes(m.id)?"☑ Выбрано":"□ Выбрать"}</Text>:<Pressable onPress={()=>removeMeal(m.id)}><Text style={s.remove}>Удалить</Text></Pressable>}</View>
-      </Pressable>)}
+      {visibleMeals.length===0?<Text style={s.empty}>{diaryQuery.trim()?"По этому запросу ничего не найдено.":"Пока нет записей. Добавь продукт в нужный приём пищи."}</Text>:null}
+      {mealTypes.map((type,index)=>{
+        const icons=["🌅","☀️","🌙","🍏"];
+        const meals=visibleMeals.filter(item=>item.meal===type);
+        if(filter!=="all"&&filter!=="my"&&filter!==type)return null;
+        return <View key={type} style={s.mealSection}>
+          <View style={s.mealSectionHead}>
+            <Text style={s.mealSectionTitle}>{icons[index]}  {type}</Text>
+            <Pressable style={s.addMealButton} onPress={()=>openAdd(type)}><Text style={s.addMealButtonText}>＋</Text></Pressable>
+          </View>
+          {meals.length===0?<View style={s.emptyMeal}><Text style={s.emptyMealText}>Пока пусто</Text><View style={{flexDirection:"row",gap:7}}><Pressable style={s.smallAdd} onPress={()=>openAdd(type)}><Text style={s.smallAddText}>＋ еда</Text></Pressable><Pressable style={s.smallPlan} onPress={generateDayPlan}><Text style={s.smallPlanText}>✨ План</Text></Pressable></View></View>
+          :meals.map(m=><Pressable key={m.id} onPress={()=>selectMode?toggleMealSelection(m.id):editMeal(m)} style={[s.mealRow,selectMode&&selectedIds.includes(m.id)&&{backgroundColor:"#E7F0E2"}]}>
+            <View style={{flex:1}}><Text style={s.mealName}>{m.name}</Text><Text style={s.mealMeta}>{m.grams?fmt(m.grams)+" г · ":""}Б {fmt(m.protein)} · Ж {fmt(m.fat)} · У {fmt(m.carbs)}</Text></View>
+            <View style={{alignItems:"flex-end"}}><Text style={s.mealKcal}>{fmt(m.kcal)} ккал</Text>{selectMode?<Text style={s.link}>{selectedIds.includes(m.id)?"☑":"□"}</Text>:<Text style={s.remove}>Изменить</Text>}</View>
+          </Pressable>)}
+        </View>;
+      })}
+      {filter==="my"&&visibleMeals.length===0&&<Text style={s.empty}>В дневнике пока нет записей с моими продуктами.</Text>}
       {selectMode&&<View style={s.actions}><Action label={selectedIds.length===visibleMeals.length?"Снять выбор":"Выбрать всё"} onPress={()=>setSelectedIds(selectedIds.length===visibleMeals.length?[]:visibleMeals.map(m=>m.id))}/><Action label={`Удалить выбранное · ${selectedIds.length}`} onPress={deleteSelected}/></View>}
     </View>
 
@@ -233,8 +274,8 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       </View></View>
     </Modal>
     <Modal visible={modal} transparent animationType="slide" onRequestClose={()=>setModal(false)}>
-      <View style={s.modalRoot}><Pressable style={s.scrim} onPress={()=>setModal(false)}/><View style={s.sheet}>
-        <View style={s.handle}/><View style={s.modalHeader}><Text style={s.modalTitle}>Добавить еду</Text><Pressable onPress={()=>setModal(false)}><Text style={s.close}>✕</Text></Pressable></View>
+      <View style={s.modalRoot}><Pressable style={s.scrim} onPress={()=>setPlanOpen(false)}/><View style={s.sheet}>
+        <View style={s.handle}/><View style={s.modalHeader}><Text style={s.modalTitle}>{editingMeal?"Запись дневника":"Добавить еду"}</Text><Pressable onPress={()=>{setModal(false);setEditingMeal(null);setSelected(null);}}><Text style={s.close}>✕</Text></Pressable></View>
         <ScrollView keyboardShouldPersistTaps="handled">
           <View style={s.modeRow}>{([{v:"search",l:"🔎 Каталог"},{v:"custom",l:"✍️ Свой продукт"},{v:"my",l:"💙 Мои"}] as const).map(m=><Pressable key={m.v} onPress={()=>{setMode(m.v);setSelected(null)}} style={[s.mode,m.v===mode&&s.modeOn]}><Text style={[s.modeText,m.v===mode&&s.modeTextOn]}>{m.l}</Text></Pressable>)}</View>
           {!selected&&mode==="search"&&<>
@@ -261,8 +302,10 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
             <Text style={s.hint}>Пищевая ценность на 100 г: {fmt(selected.kcal)} ккал · Б {fmt(selected.protein)} · Ж {fmt(selected.fat)} · У {fmt(selected.carbs)}</Text>
             <Text style={s.fieldLabel}>Количество, {"pieceGrams" in selected && selected.pieceGrams ? (selected.pieceName || "шт.") : "г"}</Text><TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={s.input}/>
             <Text style={s.fieldLabel}>Приём пищи</Text><View style={s.modeRow}>{mealTypes.map(t=><Pressable key={t} onPress={()=>setMealType(t)} style={[s.mode,mealType===t&&s.modeOn]}><Text style={[s.modeText,mealType===t&&s.modeTextOn]}>{t}</Text></Pressable>)}</View>
+            <Text style={s.fieldLabel}>Дата</Text><View style={s.dateEditRow}><Pressable style={s.dateEditButton} onPress={()=>setDate(d=>shift(d,-1))}><Text style={s.link}>‹</Text></Pressable><Text style={s.dateEditText}>{new Date(date+"T12:00:00").toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"})}</Text><Pressable style={s.dateEditButton} disabled={isToday} onPress={()=>setDate(d=>shift(d,1))}><Text style={s.link}>›</Text></Pressable></View>
             <Text style={s.preview}>{Number.isFinite(parse(amount))&&parse(amount)>0?fmt(selected.kcal*(("pieceGrams" in selected&&selected.pieceGrams?parse(amount)*selected.pieceGrams:parse(amount))/100)):"—"} ккал · порция {amount||"0"} {"pieceGrams" in selected && selected.pieceGrams ? (selected.pieceName || "шт.") : "г"}</Text>
-            <Pressable style={s.primary} onPress={addSelected}><Text style={s.primaryText}>Добавить в дневник</Text></Pressable>
+            <Pressable style={s.primary} onPress={addSelected}><Text style={s.primaryText}>{editingMeal?"💾 Сохранить изменения":"Добавить в дневник"}</Text></Pressable>
+            {editingMeal&&<Pressable style={s.deleteEdit} onPress={()=>removeMeal(editingMeal.id)}><Text style={s.deleteEditText}>🗑 Удалить запись</Text></Pressable>}
             <Pressable style={s.back} onPress={()=>setSelected(null)}><Text style={s.link}>← Вернуться к каталогу</Text></Pressable>
           </View>}
         </ScrollView>
@@ -281,6 +324,6 @@ const s=StyleSheet.create({
   wrap:{gap:12},header:{paddingTop:8,paddingBottom:2},kicker:{color:"#5E9A64",fontSize:9,fontWeight:"900",letterSpacing:1.2},title:{color:dark,fontFamily:"Georgia",fontSize:30,fontWeight:"700",marginTop:4},sub:{color:muted,fontSize:12,lineHeight:18,marginTop:4},
   card:{backgroundColor:card,borderWidth:1,borderColor:line,borderRadius:20,padding:14},dateRow:{flexDirection:"row",alignItems:"center"},dateArrow:{width:38,height:38,borderRadius:12,backgroundColor:paper,alignItems:"center",justifyContent:"center"},arrow:{fontSize:25,color:T},dateLabel:{fontSize:14,color:dark,fontWeight:"900",textTransform:"capitalize"},dateSub:{fontSize:10,color:muted,textTransform:"capitalize",marginTop:3},link:{color:T,fontSize:11,fontWeight:"900",paddingVertical:6},totalsHero:{alignItems:"center",paddingVertical:13,marginTop:5,backgroundColor:"#EEF3E9",borderRadius:15},totalKcal:{color:dark,fontSize:31,fontWeight:"900"},totalUnit:{fontSize:13},totalHint:{color:muted,fontSize:10,marginTop:2},
   macro:{marginTop:10},macroHead:{flexDirection:"row",justifyContent:"space-between"},macroLabel:{color:dark,fontSize:11,fontWeight:"800"},macroValue:{color:muted,fontSize:10,fontWeight:"800"},track:{height:7,backgroundColor:paper,borderRadius:6,overflow:"hidden",marginTop:5},fill:{height:7,borderRadius:6},actions:{flexDirection:"row",gap:8,marginTop:12},action:{flex:1,backgroundColor:paper,borderRadius:10,padding:9,alignItems:"center"},actionText:{color:T,fontSize:9,fontWeight:"800"},busy:{flexDirection:"row",gap:8,alignItems:"center",marginTop:10},hint:{color:muted,fontSize:10,lineHeight:15,marginTop:7},save:{color:T,fontSize:9,marginTop:8},
-  sectionHead:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},cardTitle:{color:dark,fontSize:15,fontWeight:"900"},filters:{gap:6,paddingVertical:10},filter:{paddingHorizontal:10,paddingVertical:8,borderRadius:10,backgroundColor:paper},filterOn:{backgroundColor:T},filterText:{fontSize:9,color:muted,fontWeight:"800"},filterTextOn:{color:"#fff"},empty:{color:muted,fontSize:11,lineHeight:17,paddingVertical:14},mealRow:{flexDirection:"row",alignItems:"center",gap:8,borderTopWidth:1,borderTopColor:line,paddingVertical:11},mealName:{color:dark,fontSize:12,fontWeight:"900"},mealMeta:{color:muted,fontSize:9,marginTop:4},mealKcal:{color:T,fontSize:11,fontWeight:"900"},remove:{color:"#A55B50",fontSize:9,fontWeight:"800",marginTop:5},
+  mealSection:{borderTopWidth:1,borderTopColor:line,marginTop:8,paddingTop:9},mealSectionHead:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginBottom:8},mealSectionTitle:{color:dark,fontSize:15,fontWeight:"900"},addMealButton:{width:34,height:34,borderRadius:10,backgroundColor:paper,borderWidth:1,borderColor:line,alignItems:"center",justifyContent:"center"},addMealButtonText:{color:T,fontSize:22},emptyMeal:{borderWidth:1,borderStyle:"dashed",borderColor:line,borderRadius:13,padding:12,flexDirection:"row",alignItems:"center",justifyContent:"space-between"},emptyMealText:{color:muted,fontSize:12,fontWeight:"700"},smallAdd:{backgroundColor:card,borderWidth:1,borderColor:line,borderRadius:9,paddingHorizontal:10,paddingVertical:8},smallAddText:{color:T,fontSize:10,fontWeight:"900"},smallPlan:{backgroundColor:"#E5B04E",borderRadius:9,paddingHorizontal:10,paddingVertical:8},smallPlanText:{color:"#513A13",fontSize:10,fontWeight:"900"},dateEditRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",backgroundColor:card,borderRadius:11,borderWidth:1,borderColor:line,paddingHorizontal:10,marginTop:5},dateEditButton:{paddingHorizontal:10},dateEditText:{color:dark,fontSize:13,fontWeight:"800",paddingVertical:11},deleteEdit:{alignItems:"center",padding:12,marginTop:8,backgroundColor:"#F8E3E2",borderRadius:12},deleteEditText:{color:"#A34848",fontSize:11,fontWeight:"900"},sectionHead:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},cardTitle:{color:dark,fontSize:15,fontWeight:"900"},filters:{gap:6,paddingVertical:10},filter:{paddingHorizontal:10,paddingVertical:8,borderRadius:10,backgroundColor:paper},filterOn:{backgroundColor:T},filterText:{fontSize:9,color:muted,fontWeight:"800"},filterTextOn:{color:"#fff"},empty:{color:muted,fontSize:11,lineHeight:17,paddingVertical:14},mealRow:{flexDirection:"row",alignItems:"center",gap:8,borderTopWidth:1,borderTopColor:line,paddingVertical:11},mealName:{color:dark,fontSize:12,fontWeight:"900"},mealMeta:{color:muted,fontSize:9,marginTop:4},mealKcal:{color:T,fontSize:11,fontWeight:"900"},remove:{color:"#A55B50",fontSize:9,fontWeight:"800",marginTop:5},
   modalRoot:{flex:1,justifyContent:"flex-end"},scrim:{...StyleSheet.absoluteFill,backgroundColor:"rgba(11,30,22,.55)"},sheet:{maxHeight:"92%",backgroundColor:paper,borderTopLeftRadius:24,borderTopRightRadius:24,padding:16,paddingBottom:28},handle:{width:42,height:5,borderRadius:4,backgroundColor:line,alignSelf:"center",marginBottom:12},modalHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},modalTitle:{fontFamily:"Georgia",fontSize:23,color:dark,fontWeight:"700"},close:{fontSize:18,color:muted,padding:8},modeRow:{flexDirection:"row",gap:5,flexWrap:"wrap",marginVertical:12},mode:{paddingHorizontal:10,paddingVertical:9,borderRadius:10,backgroundColor:card,borderWidth:1,borderColor:line},modeOn:{backgroundColor:T,borderColor:T},modeText:{fontSize:9,color:muted,fontWeight:"900"},modeTextOn:{color:"#fff"},input:{backgroundColor:card,borderWidth:1,borderColor:line,borderRadius:11,paddingHorizontal:12,paddingVertical:11,color:dark,fontSize:13,marginTop:6},catRow:{gap:5,paddingVertical:9},cat:{paddingHorizontal:9,paddingVertical:7,borderRadius:9,backgroundColor:card},catOn:{backgroundColor:"#DCE8D8"},catText:{color:muted,fontSize:9,fontWeight:"800"},catTextOn:{color:T},foodRow:{flexDirection:"row",alignItems:"center",paddingVertical:10,borderBottomWidth:1,borderBottomColor:line,gap:8},foodName:{color:dark,fontSize:11,fontWeight:"800"},foodMeta:{color:muted,fontSize:9,marginTop:3},foodKcal:{color:T,fontSize:12,fontWeight:"900"},fieldLabel:{color:muted,fontSize:9,fontWeight:"900",letterSpacing:.5,marginTop:11,textTransform:"uppercase"},two:{flexDirection:"row",gap:8},primary:{backgroundColor:T,borderRadius:12,padding:13,alignItems:"center",marginTop:16},primaryText:{color:"#fff",fontSize:11,fontWeight:"900"},selectedName:{color:dark,fontSize:17,fontWeight:"900",marginTop:10},preview:{color:T,fontSize:14,fontWeight:"900",textAlign:"center",marginTop:14},back:{alignItems:"center",marginTop:7},
 });
