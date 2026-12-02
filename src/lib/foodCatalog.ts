@@ -38,11 +38,19 @@ export const FOOD_CATALOG: FoodRecord[] = rows.map((r) => ({
   source: r[10] === "off" ? "Open Food Facts" : "USDA FoodData Central", searchText: r[14] || "",
 }));
 
+const SEARCH_INDEX = FOOD_CATALOG.map((food) => ({
+  food,
+  name: normalize(food.name),
+  brand: normalize(food.brand),
+  searchText: normalize(food.searchText || ""),
+}));
+
 export function searchFoods(query: string, category = "Все", limit = 60): FoodRecord[] {
   const q = normalize(query);
   const terms = q.split(/\s+/).filter(Boolean);
   const inCategory = (food: FoodRecord) => category === "Все" || category === food.category ||
     (category === "Завтрак" && /овся|каша|яйц|творог/.test(normalize(food.name)));
+
   if (!terms.length) {
     const filtered = FOOD_CATALOG.filter(inCategory);
     if (category === "Все") {
@@ -51,26 +59,25 @@ export function searchFoods(query: string, category = "Все", limit = 60): Foo
     }
     return filtered.sort((a,b) => a.name.localeCompare(b.name, "ru")).slice(0, limit);
   }
-  return FOOD_CATALOG
-    .filter(inCategory)
-    .map((food) => {
-      const name = normalize(food.name);
-      const brand = normalize(food.brand);
-      const searchText = normalize(food.searchText || "");
-      const haystack = `${name} ${brand} ${searchText}`;
-      let score = 0;
-      for (const term of terms) {
-        if (name === term) score += 7;
-        else if (name.startsWith(term)) score += 5;
-        else if (name.includes(term)) score += 4;
-        else if (brand.includes(term)) score += 2;
-        else if (searchText.includes(term) || haystack.includes(term)) score += 1.5;
-        else return { food, score: 0 };
-      }
-      return { food, score };
-    })
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || a.food.name.localeCompare(b.food.name, "ru"))
-    .slice(0, limit)
-    .map((item) => item.food);
+
+  const matches: { food: FoodRecord; score: number }[] = [];
+  for (const item of SEARCH_INDEX) {
+    const { food, name, brand, searchText } = item;
+    if (category !== "Все" && category !== food.category &&
+        !(category === "Завтрак" && /овся|каша|яйц|творог/.test(name))) continue;
+
+    let score = 0;
+    for (const term of terms) {
+      if (name === term) score += 7;
+      else if (name.startsWith(term)) score += 5;
+      else if (name.includes(term)) score += 4;
+      else if (brand.includes(term)) score += 2;
+      else if (searchText.includes(term)) score += 1.5;
+      else { score = 0; break; }
+    }
+    if (score > 0) matches.push({ food, score });
+  }
+
+  matches.sort((a, b) => b.score - a.score || a.food.name.localeCompare(b.food.name, "ru"));
+  return matches.slice(0, limit).map((item) => item.food);
 }

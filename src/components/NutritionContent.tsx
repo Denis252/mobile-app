@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { getSavedToken } from "../lib/auth";
 import * as SecureStore from "expo-secure-store";
 import type { CustomFood } from "../lib/appData";
-import { getDailyData, saveDailyData, DailyData, DailyMeal } from "../lib/daily";
+import { getDailyData, parseDailyCache, saveDailyData, serializeDailyCache, DailyData, DailyMeal } from "../lib/daily";
 import { FOOD_CATALOG, FOOD_CATEGORIES, FoodRecord, searchFoods } from "../lib/foodCatalog";
 import { BUDGET_RECIPES, BudgetRecipe } from "../lib/budgetRecipes";
 
@@ -28,6 +28,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   const [modal, setModal] = useState(false);
   const [mode, setMode] = useState<"search"|"custom"|"quick"|"my">("search");
   const [query, setQuery] = useState("");
+  const historicalSyncVersion = useRef(0);
   const [diaryQuery, setDiaryQuery] = useState("");
   const [editingMeal, setEditingMeal] = useState<DailyMeal | null>(null);
   const [category, setCategory] = useState("Все");
@@ -60,16 +61,26 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     let loadedOk = false;
     (async () => {
       const key=`putpath_day_${profileId}_${date}`;
-      const localRaw=await SecureStore.getItemAsync(key);
-      let initial=empty();
-      if(localRaw){try{initial={...empty(),...JSON.parse(localRaw)};}catch{initial=empty();}}
+      const localRaw = await SecureStore.getItemAsync(key);
+      const localCache = parseDailyCache(localRaw);
+      let initial = localCache?.data ? { ...empty(), ...localCache.data } : empty();
       const token = await getSavedToken();
       if (!token) throw new Error("Сессия завершена. Войди в аккаунт снова.");
-      try{
+      try {
         const result = await getDailyData(token, date);
-        if(result.data)initial={...empty(),...result.data};
-        else if(localRaw)await saveDailyData(token,date,initial);
-      }catch(error){if(!localRaw)throw error;}
+        if (localCache?.pendingSync && localCache.data) {
+          await saveDailyData(token, date, initial);
+          await SecureStore.setItemAsync(key, serializeDailyCache(initial, false));
+        } else if (result.data) {
+          initial = { ...empty(), ...result.data };
+          await SecureStore.setItemAsync(key, serializeDailyCache(initial, false));
+        } else if (localCache?.data) {
+          await saveDailyData(token, date, initial);
+          await SecureStore.setItemAsync(key, serializeDailyCache(initial, false));
+        }
+      } catch (error) {
+        if (!localCache?.data) throw error;
+      }
       if (active) { setHistorical(initial); loadedOk=true; }
     })().catch(error => {
       if (active) Alert.alert("Не удалось загрузить день", error instanceof Error ? error.message : "Проверь интернет.");
@@ -81,15 +92,26 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
 
   useEffect(() => {
     if (isToday || !historicalReady) return;
+    const version = ++historicalSyncVersion.current;
     let cancelled = false;
-    SecureStore.setItemAsync(`putpath_day_${profileId}_${date}`, JSON.stringify(historical)).catch(() => {});
+    const storageKey = `putpath_day_${profileId}_${date}`;
+    const serialized = JSON.stringify(historical);
+    SecureStore.setItemAsync(storageKey, serializeDailyCache(historical, true)).catch(() => {});
     const timer = setTimeout(async () => {
       setSaving(true);
       try {
         const token = await getSavedToken();
-        if (token && !cancelled) await saveDailyData(token, date, historical);
+        if (token && !cancelled && version === historicalSyncVersion.current) {
+          await saveDailyData(token, date, historical);
+          if (!cancelled && version === historicalSyncVersion.current) {
+            const cached = parseDailyCache(await SecureStore.getItemAsync(storageKey));
+            if (cached && JSON.stringify(cached.data) === serialized) {
+              await SecureStore.setItemAsync(storageKey, serializeDailyCache(historical, false));
+            }
+          }
+        }
       } catch {
-        if (!cancelled) Alert.alert("Не удалось сохранить день", "Проверь подключение. Запись останется на экране до выхода из раздела.");
+        // The pending cache is kept for the next retry.
       } finally { if (!cancelled) setSaving(false); }
     }, 650);
     return () => { cancelled = true; clearTimeout(timer); };
@@ -112,7 +134,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       return byFilter && (!q || haystack.includes(q));
     }).sort((a,b) => a.createdAt-b.createdAt);
   }, [current.meals,filter,diaryQuery]);
-  const searchResults = searchFoods(query, category, 45);
+  const searchResults = useMemo(() => searchFoods(query, category, 45), [query, category]);
   const myResults = useMemo(() => {
     const q=query.trim().toLocaleLowerCase("ru-RU");
     return customFoods.filter(f => !q || f.name.toLocaleLowerCase("ru-RU").includes(q)).slice(0,60);
@@ -128,6 +150,10 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     setDayPlan(next);setPlanOpen(true);
   }
   function addDayPlan(){
+    if (current.meals.length + dayPlan.length > 100) {
+      Alert.alert("Лимит записей", "Нельзя добавить всё меню: в одном дне допускается не более 100 записей.");
+      return;
+    }
     const entries:DailyMeal[]=dayPlan.map(recipe=>({
       id:`${Date.now()}-${Math.random().toString(36).slice(2,7)}`,name:recipe.name,
       kcal:recipe.kcal,protein:recipe.protein,fat:recipe.fat,carbs:recipe.carbs,fiber:recipe.fiber,
@@ -170,6 +196,10 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
 
   function addSelected() {
     if (!selected) return;
+    if (!editingMeal && current.meals.length >= 100) {
+      Alert.alert("Лимит записей", "В одном дне можно сохранить не более 100 записей питания.");
+      return;
+    }
     const quantity = parse(amount);
     const pieceGrams = "pieceGrams" in selected ? selected.pieceGrams : null;
     const grams = pieceGrams ? quantity * pieceGrams : quantity;
@@ -183,6 +213,10 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       carbs: selected.carbs*grams/100, fiber: selected.fiber===null ? undefined : selected.fiber*grams/100,
       meal: mealType, createdAt: Date.now(),
     };
+    if (meal.kcal > 5000 || meal.protein > 500 || meal.fat > 500 || meal.carbs > 500 || (meal.fiber ?? 0) > 500) {
+      Alert.alert("Слишком большая порция", "Пищевая ценность одной записи превышает допустимый предел. Уменьши массу порции.");
+      return;
+    }
     updateCurrent(p => ({...p, meals: editingMeal
       ? p.meals.map(item => item.id === editingMeal.id ? { ...meal, id: editingMeal.id, createdAt: editingMeal.createdAt } : item)
       : [...p.meals,meal]}));
@@ -191,11 +225,19 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   function addCustomFood() {
     const vals=[customKcal,customProtein||"0",customFat||"0",customCarbs||"0"].map(parse);
     const fiber = customFiber.trim() ? parse(customFiber) : null;
-    if (!customName.trim() || vals.some(v=>!Number.isFinite(v)||v<0||v>1000) || (fiber!==null&&(!Number.isFinite(fiber)||fiber<0||fiber>1000))) {
+    if (!customName.trim() || customName.trim().length > 120 || vals.some(v=>!Number.isFinite(v)||v<0||v>1000) || (fiber!==null&&(!Number.isFinite(fiber)||fiber<0||fiber>500))) {
       Alert.alert("Проверь продукт","Укажи название и корректные значения на 100 г. Клетчатку можно оставить пустой, если данных нет."); return;
     }
-    const item: CustomFood = {id:`${Date.now()}`,name:customName.trim(),kcal:vals[0],protein:vals[1],fat:vals[2],carbs:vals[3],fiber};
-    const next=[item,...customFoods].slice(0,300);
+    if (vals[0] > 1000 || vals.slice(1).some(value => value > 500)) {
+      Alert.alert("Проверь продукт", "Калорийность не должна превышать 1000 ккал, а белки, жиры и углеводы — 500 г на 100 г продукта.");
+      return;
+    }
+    if (customFoods.length >= 300) {
+      Alert.alert("Лимит продуктов", "Можно сохранить до 300 собственных продуктов. Удали ненужный продукт, чтобы добавить новый.");
+      return;
+    }
+    const item: CustomFood = {id:`${Date.now()}-${Math.random().toString(36).slice(2,7)}`,name:customName.trim(),kcal:vals[0],protein:vals[1],fat:vals[2],carbs:vals[3],fiber};
+    const next=[item,...customFoods];
     onCustomFoodsChange(next);
     setSelected(item); setMode("quick"); setAmount("100");
     setCustomName("");setCustomKcal("");setCustomProtein("");setCustomFat("");setCustomCarbs("");setCustomFiber("");
@@ -205,14 +247,25 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     setBusy(true);
     try {
       const token=await getSavedToken(); if(!token) throw new Error("Нет активной сессии.");
-      let previousData:DailyData|null=null;
-      try{const result=await getDailyData(token,previous);previousData=result.data;}catch{}
-      if(!previousData){
-        const local=await SecureStore.getItemAsync(`putpath_day_${profileId}_${previous}`);
-        if(local){try{previousData=JSON.parse(local) as DailyData;}catch{}}
+      const localRaw = await SecureStore.getItemAsync(`putpath_day_${profileId}_${previous}`);
+      const localCache = parseDailyCache(localRaw);
+      let previousData: DailyData | null = localCache?.pendingSync ? localCache.data : null;
+      if (!previousData) {
+        try {
+          const result = await getDailyData(token, previous);
+          previousData = result.data;
+        } catch { /* Use a local snapshot below if the API is offline. */ }
       }
+      if (!previousData) previousData = localCache?.data ?? null;
       if(!previousData){Alert.alert("Нет записей","За предыдущий день записей не найдено.");return;}
-      updateCurrent({...empty(),...previousData,meals:previousData.meals.map(m=>({...m,id:`${Date.now()}-${m.id}`,createdAt:Date.now()}))});
+      if (current.meals.length + previousData.meals.length > 100) {
+        Alert.alert("Слишком много записей", "После копирования дневник превысит лимит в 100 записей. Удали часть записей и попробуй снова.");
+        return;
+      }
+      updateCurrent(currentDay => ({
+        ...currentDay,
+        meals: [...currentDay.meals, ...previousData!.meals.map(m => ({ ...m, id: `${Date.now()}-${m.id}`, createdAt: Date.now() }))],
+      }));
       Alert.alert("Скопировано","Записи питания предыдущего дня добавлены в выбранный день.");
     } catch(e) { Alert.alert("Не удалось скопировать",e instanceof Error?e.message:"Проверь интернет."); }
     finally { setBusy(false); }
@@ -291,7 +344,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     <Modal visible={modal} transparent animationType="slide" onRequestClose={closeFoodModal}>
       <View style={s.modalRoot}><Pressable style={s.scrim} onPress={closeFoodModal}/><View style={s.sheet}>
         <View style={s.handle}/><View style={s.modalHeader}><Text style={s.modalTitle}>{editingMeal?"Запись дневника":"Добавить еду"}</Text><Pressable accessibilityRole="button" accessibilityLabel="Закрыть окно добавления еды" hitSlop={18} onPress={closeFoodModal} style={s.closeButton}><Text style={s.close}>✕</Text></Pressable></View>
-        <ScrollView keyboardShouldPersistTaps="always" keyboardDismissMode="on-drag" removeClippedSubviews={false}>
+        <ScrollView style={{flex:1}} keyboardShouldPersistTaps="always" keyboardDismissMode="on-drag" removeClippedSubviews={false}>
           <View style={s.modeRow}>{([{v:"search",l:"🔎 Каталог"},{v:"custom",l:"✍️ Свой продукт"},{v:"my",l:"💙 Мои"}] as const).map(m=><Pressable key={m.v} onPress={()=>{setMode(m.v);setSelected(null)}} style={[s.mode,m.v===mode&&s.modeOn]}><Text style={[s.modeText,m.v===mode&&s.modeTextOn]}>{m.l}</Text></Pressable>)}</View>
           {!selected&&mode==="search"&&<>
             <TextInput key="catalog-search" value={query} onChangeText={(value)=>setQuery(value)} placeholder="Поиск: яблоко, рис, борщ…" autoCorrect={false} autoCapitalize="none" returnKeyType="search" onSubmitEditing={()=>Keyboard.dismiss()} style={s.input}/>
@@ -341,5 +394,5 @@ const s=StyleSheet.create({
   card:{backgroundColor:card,borderWidth:1,borderColor:line,borderRadius:20,padding:14},dateRow:{flexDirection:"row",alignItems:"center"},dateArrow:{width:38,height:38,borderRadius:12,backgroundColor:paper,alignItems:"center",justifyContent:"center"},arrow:{fontSize:25,color:T},dateLabel:{fontSize:14,color:dark,fontWeight:"900",textTransform:"capitalize"},dateSub:{fontSize:10,color:muted,textTransform:"capitalize",marginTop:3},link:{color:T,fontSize:11,fontWeight:"900",paddingVertical:6},totalsHero:{alignItems:"center",paddingVertical:13,marginTop:5,backgroundColor:"#EEF3E9",borderRadius:15},totalKcal:{color:dark,fontSize:31,fontWeight:"900"},totalUnit:{fontSize:13},totalHint:{color:muted,fontSize:10,marginTop:2},
   macro:{marginTop:10},macroHead:{flexDirection:"row",justifyContent:"space-between"},macroLabel:{color:dark,fontSize:11,fontWeight:"800"},macroValue:{color:muted,fontSize:10,fontWeight:"800"},track:{height:7,backgroundColor:paper,borderRadius:6,overflow:"hidden",marginTop:5},fill:{height:7,borderRadius:6},actions:{flexDirection:"row",gap:8,marginTop:12},action:{flex:1,backgroundColor:paper,borderRadius:10,padding:9,alignItems:"center"},actionText:{color:T,fontSize:9,fontWeight:"800"},busy:{flexDirection:"row",gap:8,alignItems:"center",marginTop:10},hint:{color:muted,fontSize:10,lineHeight:15,marginTop:7},save:{color:T,fontSize:9,marginTop:8},
   mealSection:{borderTopWidth:1,borderTopColor:line,marginTop:8,paddingTop:9},mealSectionHead:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginBottom:8},mealSectionTitle:{color:dark,fontSize:15,fontWeight:"900"},addMealButton:{width:34,height:34,borderRadius:10,backgroundColor:paper,borderWidth:1,borderColor:line,alignItems:"center",justifyContent:"center"},addMealButtonText:{color:T,fontSize:22},emptyMeal:{borderWidth:1,borderStyle:"dashed",borderColor:line,borderRadius:13,padding:12,flexDirection:"row",alignItems:"center",justifyContent:"space-between"},emptyMealText:{color:muted,fontSize:12,fontWeight:"700"},smallAdd:{backgroundColor:card,borderWidth:1,borderColor:line,borderRadius:9,paddingHorizontal:10,paddingVertical:8},smallAddText:{color:T,fontSize:10,fontWeight:"900"},smallPlan:{backgroundColor:"#E5B04E",borderRadius:9,paddingHorizontal:10,paddingVertical:8},smallPlanText:{color:"#513A13",fontSize:10,fontWeight:"900"},dateEditRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",backgroundColor:card,borderRadius:11,borderWidth:1,borderColor:line,paddingHorizontal:10,marginTop:5},dateEditButton:{paddingHorizontal:10},dateEditText:{color:dark,fontSize:13,fontWeight:"800",paddingVertical:11},deleteEdit:{alignItems:"center",padding:12,marginTop:8,backgroundColor:"#F8E3E2",borderRadius:12},deleteEditText:{color:"#A34848",fontSize:11,fontWeight:"900"},sectionHead:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},cardTitle:{color:dark,fontSize:15,fontWeight:"900"},filters:{gap:6,paddingVertical:10},filter:{paddingHorizontal:10,paddingVertical:8,borderRadius:10,backgroundColor:paper},filterOn:{backgroundColor:T},filterText:{fontSize:9,color:muted,fontWeight:"800"},filterTextOn:{color:"#fff"},empty:{color:muted,fontSize:11,lineHeight:17,paddingVertical:14},mealRow:{flexDirection:"row",alignItems:"center",gap:8,borderTopWidth:1,borderTopColor:line,paddingVertical:11},mealName:{color:dark,fontSize:12,fontWeight:"900"},mealMeta:{color:muted,fontSize:9,marginTop:4},mealKcal:{color:T,fontSize:11,fontWeight:"900"},remove:{color:"#A55B50",fontSize:9,fontWeight:"800",marginTop:5},
-  modalRoot:{flex:1,justifyContent:"flex-end"},scrim:{...StyleSheet.absoluteFill,backgroundColor:"rgba(11,30,22,.55)"},sheet:{maxHeight:"92%",backgroundColor:paper,borderTopLeftRadius:24,borderTopRightRadius:24,padding:16,paddingBottom:28},handle:{width:42,height:5,borderRadius:4,backgroundColor:line,alignSelf:"center",marginBottom:12},modalHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},modalTitle:{fontFamily:"Georgia",fontSize:23,color:dark,fontWeight:"700"},close:{fontSize:22,color:muted,padding:8},closeButton:{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center",zIndex:20,elevation:8},modeRow:{flexDirection:"row",gap:5,flexWrap:"wrap",marginVertical:12},mode:{paddingHorizontal:10,paddingVertical:9,borderRadius:10,backgroundColor:card,borderWidth:1,borderColor:line},modeOn:{backgroundColor:T,borderColor:T},modeText:{fontSize:9,color:muted,fontWeight:"900"},modeTextOn:{color:"#fff"},input:{backgroundColor:card,borderWidth:1,borderColor:line,borderRadius:11,paddingHorizontal:12,paddingVertical:11,color:dark,fontSize:13,marginTop:6},catRow:{gap:5,paddingVertical:9},cat:{paddingHorizontal:9,paddingVertical:7,borderRadius:9,backgroundColor:card},catOn:{backgroundColor:"#DCE8D8"},catText:{color:muted,fontSize:9,fontWeight:"800"},catTextOn:{color:T},foodRow:{flexDirection:"row",alignItems:"center",paddingVertical:10,borderBottomWidth:1,borderBottomColor:line,gap:8},foodName:{color:dark,fontSize:11,fontWeight:"800"},foodMeta:{color:muted,fontSize:9,marginTop:3},foodKcal:{color:T,fontSize:12,fontWeight:"900"},fieldLabel:{color:muted,fontSize:9,fontWeight:"900",letterSpacing:.5,marginTop:11,textTransform:"uppercase"},two:{flexDirection:"row",gap:8},primary:{backgroundColor:T,borderRadius:12,padding:13,alignItems:"center",marginTop:16},primaryText:{color:"#fff",fontSize:11,fontWeight:"900"},selectedName:{color:dark,fontSize:17,fontWeight:"900",marginTop:10},preview:{color:T,fontSize:14,fontWeight:"900",textAlign:"center",marginTop:14},back:{alignItems:"center",marginTop:7},
+  modalRoot:{flex:1,justifyContent:"flex-end"},scrim:{...StyleSheet.absoluteFill,backgroundColor:"rgba(11,30,22,.55)"},sheet:{height:"92%",maxHeight:"92%",backgroundColor:paper,borderTopLeftRadius:24,borderTopRightRadius:24,padding:16,paddingBottom:28},handle:{width:42,height:5,borderRadius:4,backgroundColor:line,alignSelf:"center",marginBottom:12},modalHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},modalTitle:{fontFamily:"Georgia",fontSize:23,color:dark,fontWeight:"700"},close:{fontSize:22,color:muted,padding:8},closeButton:{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center",zIndex:20,elevation:8},modeRow:{flexDirection:"row",gap:5,flexWrap:"wrap",marginVertical:12},mode:{paddingHorizontal:10,paddingVertical:9,borderRadius:10,backgroundColor:card,borderWidth:1,borderColor:line},modeOn:{backgroundColor:T,borderColor:T},modeText:{fontSize:9,color:muted,fontWeight:"900"},modeTextOn:{color:"#fff"},input:{backgroundColor:card,borderWidth:1,borderColor:line,borderRadius:11,paddingHorizontal:12,paddingVertical:11,color:dark,fontSize:13,marginTop:6},catRow:{gap:5,paddingVertical:9},cat:{paddingHorizontal:9,paddingVertical:7,borderRadius:9,backgroundColor:card},catOn:{backgroundColor:"#DCE8D8"},catText:{color:muted,fontSize:9,fontWeight:"800"},catTextOn:{color:T},foodRow:{flexDirection:"row",alignItems:"center",paddingVertical:10,borderBottomWidth:1,borderBottomColor:line,gap:8},foodName:{color:dark,fontSize:11,fontWeight:"800"},foodMeta:{color:muted,fontSize:9,marginTop:3},foodKcal:{color:T,fontSize:12,fontWeight:"900"},fieldLabel:{color:muted,fontSize:9,fontWeight:"900",letterSpacing:.5,marginTop:11,textTransform:"uppercase"},two:{flexDirection:"row",gap:8},primary:{backgroundColor:T,borderRadius:12,padding:13,alignItems:"center",marginTop:16},primaryText:{color:"#fff",fontSize:11,fontWeight:"900"},selectedName:{color:dark,fontSize:17,fontWeight:"900",marginTop:10},preview:{color:T,fontSize:14,fontWeight:"900",textAlign:"center",marginTop:14},back:{alignItems:"center",marginTop:7},
 });

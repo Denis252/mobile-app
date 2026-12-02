@@ -9,6 +9,7 @@ const foodMap = foods as unknown as Record<string, IngredientInfo>;
 export type BudgetRecipe = {
   id: string; name: string; emoji: string; category: string; meal: string; minutes: number;
   costLevel: number; ingredients: { id: string; name: string; amount: number; unit: string; emoji: string }[];
+  addedWaterGrams: number;
   kcal: number; protein: number; fat: number; carbs: number; fiber: number; steps: string[];
 };
 
@@ -29,7 +30,13 @@ export const BUDGET_RECIPES: BudgetRecipe[] = (seeds as unknown as Seed[]).flatM
     return {
       id: `budget-${si+1}-${vi+1}`, name: variantName ? `${seed.name} — ${variantName}` : seed.name,
       emoji: seed.emoji, category: seed.category, meal: seed.meal, minutes: seed.minutes,
-      costLevel: seed.cost, ingredients, ...totals, steps: seed.steps,
+      costLevel: seed.cost,
+      ingredients,
+      addedWaterGrams: (() => {
+        const match = seed.steps.join(" ").match(/(\d+(?:[.,]\d+)?)\s*мл\s+воды/i);
+        return match ? Number(match[1].replace(",", ".")) : 0;
+      })(),
+      ...totals, steps: seed.steps,
     };
   }),
 );
