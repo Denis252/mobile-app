@@ -46,14 +46,18 @@ export function normalizeAppData(value: unknown): AppData {
   const settings = record(raw.settings) ? raw.settings : {};
   const theme = settings.theme === "forest" || settings.theme === "light" || settings.theme === "dark" ? settings.theme : fallback.settings.theme;
   const accent = settings.accent === "green" || settings.accent === "blue" || settings.accent === "amber" ? settings.accent : fallback.settings.accent;
-  const waterGoalMl = settings.waterGoalMl === null || settings.waterGoalMl === undefined ? null :
-    finite(settings.waterGoalMl, 500, 10_000) && Number.isInteger(settings.waterGoalMl) ? settings.waterGoalMl : null;
+  const waterGoalCandidate = settings.waterGoalMl;
+  const waterGoalMl: number | null = typeof waterGoalCandidate === "number" &&
+    finite(waterGoalCandidate, 500, 10_000) && Number.isInteger(waterGoalCandidate) ? waterGoalCandidate : null;
+  const tipOffsetCandidate = raw.tipOffset;
+  const tipOffset = typeof tipOffsetCandidate === "number" &&
+    finite(tipOffsetCandidate, 0, 10_000) && Number.isInteger(tipOffsetCandidate) ? tipOffsetCandidate : 0;
   return {
     goals: goals.slice(0, 100), tasks: tasks.slice(0, 500), shoppingList: shoppingList.slice(0, 1000), reminders: reminders.slice(0, 50),
     favorites: Array.isArray(raw.favorites) ? raw.favorites.filter((item): item is string => typeof item === "string" && item.length <= 100).slice(0, 500) : [],
     customFoods: customFoods.slice(0, 300), customHabits: customHabits.slice(0, 30),
     settings: { theme, accent, waterGoalMl },
-    tipOffset: finite(raw.tipOffset, 0, 10_000) && Number.isInteger(raw.tipOffset) ? raw.tipOffset : 0,
+    tipOffset,
   };
 }
 
