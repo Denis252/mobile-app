@@ -244,12 +244,16 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     setBusy(true);
     try {
       const token=await getSavedToken(); if(!token) throw new Error("Нет активной сессии.");
-      let previousData:DailyData|null=null;
-      try{const result=await getDailyData(token,previous);previousData=result.data;}catch{}
-      if(!previousData){
-        const local=await SecureStore.getItemAsync(`putpath_day_${profileId}_${previous}`);
-        previousData = parseDailyCache(local)?.data ?? null;
+      const localRaw = await SecureStore.getItemAsync(`putpath_day_${profileId}_${previous}`);
+      const localCache = parseDailyCache(localRaw);
+      let previousData: DailyData | null = localCache?.pendingSync ? localCache.data : null;
+      if (!previousData) {
+        try {
+          const result = await getDailyData(token, previous);
+          previousData = result.data;
+        } catch { /* Use a local snapshot below if the API is offline. */ }
       }
+      if (!previousData) previousData = localCache?.data ?? null;
       if(!previousData){Alert.alert("Нет записей","За предыдущий день записей не найдено.");return;}
       if (current.meals.length + previousData.meals.length > 100) {
         Alert.alert("Слишком много записей", "После копирования дневник превысит лимит в 100 записей. Удали часть записей и попробуй снова.");
