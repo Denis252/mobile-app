@@ -2,7 +2,7 @@ name: Mobile app checks
 
 on:
   push:
-    branches: [mobile-foundation]
+    branches: [mobile-foundation, "fix/**"]
   pull_request:
     branches: [mobile-foundation]
   workflow_dispatch:
