@@ -29,6 +29,8 @@ export default function ProgressContent({ history, profileWeight, profileId }: P
   const [compareSlot,setCompareSlot] = useState<"a"|"b">("a");
   const pedometerSub = useRef<ReturnType<typeof Pedometer.watchStepCount> | null>(null);
   const pedometerBase = useRef(0);
+  const pedometerDate = useRef(today());
+  const pedometerLastCount = useRef(0);
   const [saving,setSaving] = useState(false);
   const [sensor,setSensor] = useState(false);
   const [compare,setCompare] = useState(false);
@@ -210,7 +212,19 @@ export default function ProgressContent({ history, profileWeight, profileId }: P
       const permission=await Pedometer.requestPermissionsAsync();
       if(!permission.granted){Alert.alert("Нет разрешения","Разреши доступ к данным движения в настройках устройства.");return;}
       pedometerBase.current=stepsToday;
-      pedometerSub.current=Pedometer.watchStepCount(result=>setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:pedometerBase.current+result.steps}})));
+      pedometerDate.current=T;
+      pedometerLastCount.current=0;
+      pedometerSub.current=Pedometer.watchStepCount(result=>{
+        const currentDate=today();
+        if(currentDate!==pedometerDate.current){
+          pedometerDate.current=currentDate;
+          pedometerBase.current=0;
+          pedometerLastCount.current=result.steps;
+          setData(p=>({...p,stepsByDate:{...p.stepsByDate,[currentDate]:0}}));
+          return;
+        }
+        setData(p=>({...p,stepsByDate:{...p.stepsByDate,[currentDate]:pedometerBase.current+Math.max(0,result.steps-pedometerLastCount.current)}}));
+      });
       setSensor(true);
       Alert.alert("Шагомер включён","Подсчёт работает, пока приложение активно. Для фонового подсчёта нужна отдельная настройка.");
     }catch{Alert.alert("Не удалось включить шагомер","Добавь шаги вручную — они тоже сохраняются в облаке.");}
@@ -227,7 +241,7 @@ export default function ProgressContent({ history, profileWeight, profileId }: P
         <Stat label="Изменение от старта" value={weightLost===null?"—":`${weightLost>0?"−":"+"}${fmt(Math.abs(weightLost),1)} кг`}/>
         <Stat label="Среднее за неделю" value={weekAverage===null?"—":`${fmt(weekAverage,1)} кг`}/>
         <Stat label="Изменение за неделю" value={weekChange===null?"—":`${weekChange>0?"+":""}${fmt(weekChange,1)} кг`}/>
-        <Stat label="До цели" value={remaining===null?"Цель не задана":`${fmt(Math.max(0,remaining),1)} кг`}/>
+        <Stat label="До цели" value={remaining===null?"Цель не задана":remaining===0?"Цель достигнута":remaining>0?`Снизить на ${fmt(remaining,1)} кг`:`Набрать ${fmt(Math.abs(remaining),1)} кг`}/>
         <Stat label="Среднее за период" value={avg? `${fmt(avg,1)} кг`:"—"}/>
       </View>
       <View style={s.row}>{(["7","30","90","all"] as const).map(v=><Pressable key={v} onPress={()=>setRange(v)} style={[s.pill,range===v&&s.pillOn]}><Text style={[s.pillText,range===v&&s.pillTextOn]}>{v==="all"?"Всё":v+" д"}</Text></Pressable>)}</View>

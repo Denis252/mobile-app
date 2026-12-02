@@ -9,7 +9,7 @@ const daySchema = z.object({
   waterMl: z.number().int().min(0).max(20000),
   mood: z.enum(["good", "normal", "low", "tense"]).nullable(),
   energy: z.number().int().min(1).max(5).nullable(),
-  habits: z.array(z.string().min(1).max(40)).max(30),
+  habits: z.array(z.string().min(1).max(40)).max(33),
   meals: z.array(z.object({
     id: z.string().min(1).max(80),
     name: z.string().trim().min(1).max(160),

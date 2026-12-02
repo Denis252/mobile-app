@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { getSavedToken } from "../lib/auth";
 import * as SecureStore from "expo-secure-store";
 import type { CustomFood } from "../lib/appData";
-import { getDailyData, saveDailyData, DailyData, DailyMeal } from "../lib/daily";
+import { getDailyData, parseDailyCache, saveDailyData, serializeDailyCache, DailyData, DailyMeal } from "../lib/daily";
 import { FOOD_CATALOG, FOOD_CATEGORIES, FoodRecord, searchFoods } from "../lib/foodCatalog";
 import { BUDGET_RECIPES, BudgetRecipe } from "../lib/budgetRecipes";
 
@@ -28,6 +28,8 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   const [modal, setModal] = useState(false);
   const [mode, setMode] = useState<"search"|"custom"|"quick"|"my">("search");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const historicalSyncVersion = useRef(0);
   const [diaryQuery, setDiaryQuery] = useState("");
   const [editingMeal, setEditingMeal] = useState<DailyMeal | null>(null);
   const [category, setCategory] = useState("Все");
@@ -60,16 +62,26 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     let loadedOk = false;
     (async () => {
       const key=`putpath_day_${profileId}_${date}`;
-      const localRaw=await SecureStore.getItemAsync(key);
-      let initial=empty();
-      if(localRaw){try{initial={...empty(),...JSON.parse(localRaw)};}catch{initial=empty();}}
+      const localRaw = await SecureStore.getItemAsync(key);
+      const localCache = parseDailyCache(localRaw);
+      let initial = localCache?.data ? { ...empty(), ...localCache.data } : empty();
       const token = await getSavedToken();
       if (!token) throw new Error("Сессия завершена. Войди в аккаунт снова.");
-      try{
+      try {
         const result = await getDailyData(token, date);
-        if(result.data)initial={...empty(),...result.data};
-        else if(localRaw)await saveDailyData(token,date,initial);
-      }catch(error){if(!localRaw)throw error;}
+        if (localCache?.pendingSync && localCache.data) {
+          await saveDailyData(token, date, initial);
+          await SecureStore.setItemAsync(key, serializeDailyCache(initial, false));
+        } else if (result.data) {
+          initial = { ...empty(), ...result.data };
+          await SecureStore.setItemAsync(key, serializeDailyCache(initial, false));
+        } else if (localCache?.data) {
+          await saveDailyData(token, date, initial);
+          await SecureStore.setItemAsync(key, serializeDailyCache(initial, false));
+        }
+      } catch (error) {
+        if (!localCache?.data) throw error;
+      }
       if (active) { setHistorical(initial); loadedOk=true; }
     })().catch(error => {
       if (active) Alert.alert("Не удалось загрузить день", error instanceof Error ? error.message : "Проверь интернет.");
@@ -81,15 +93,26 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
 
   useEffect(() => {
     if (isToday || !historicalReady) return;
+    const version = ++historicalSyncVersion.current;
     let cancelled = false;
-    SecureStore.setItemAsync(`putpath_day_${profileId}_${date}`, JSON.stringify(historical)).catch(() => {});
+    const storageKey = `putpath_day_${profileId}_${date}`;
+    const serialized = JSON.stringify(historical);
+    SecureStore.setItemAsync(storageKey, serializeDailyCache(historical, true)).catch(() => {});
     const timer = setTimeout(async () => {
       setSaving(true);
       try {
         const token = await getSavedToken();
-        if (token && !cancelled) await saveDailyData(token, date, historical);
+        if (token && !cancelled && version === historicalSyncVersion.current) {
+          await saveDailyData(token, date, historical);
+          if (!cancelled && version === historicalSyncVersion.current) {
+            const cached = parseDailyCache(await SecureStore.getItemAsync(storageKey));
+            if (cached && JSON.stringify(cached.data) === serialized) {
+              await SecureStore.setItemAsync(storageKey, serializeDailyCache(historical, false));
+            }
+          }
+        }
       } catch {
-        if (!cancelled) Alert.alert("Не удалось сохранить день", "Проверь подключение. Запись останется на экране до выхода из раздела.");
+        // The pending cache is kept for the next retry.
       } finally { if (!cancelled) setSaving(false); }
     }, 650);
     return () => { cancelled = true; clearTimeout(timer); };
@@ -112,7 +135,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       return byFilter && (!q || haystack.includes(q));
     }).sort((a,b) => a.createdAt-b.createdAt);
   }, [current.meals,filter,diaryQuery]);
-  const searchResults = searchFoods(query, category, 45);
+  const searchResults = useMemo(() => searchFoods(deferredQuery, category, 45), [deferredQuery, category]);
   const myResults = useMemo(() => {
     const q=query.trim().toLocaleLowerCase("ru-RU");
     return customFoods.filter(f => !q || f.name.toLocaleLowerCase("ru-RU").includes(q)).slice(0,60);
@@ -170,6 +193,10 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
 
   function addSelected() {
     if (!selected) return;
+    if (!editingMeal && current.meals.length >= 100) {
+      Alert.alert("Лимит записей", "В одном дне можно сохранить не более 100 записей питания.");
+      return;
+    }
     const quantity = parse(amount);
     const pieceGrams = "pieceGrams" in selected ? selected.pieceGrams : null;
     const grams = pieceGrams ? quantity * pieceGrams : quantity;
@@ -183,6 +210,10 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       carbs: selected.carbs*grams/100, fiber: selected.fiber===null ? undefined : selected.fiber*grams/100,
       meal: mealType, createdAt: Date.now(),
     };
+    if (meal.kcal > 5000 || meal.protein > 500 || meal.fat > 500 || meal.carbs > 500 || (meal.fiber ?? 0) > 500) {
+      Alert.alert("Слишком большая порция", "Пищевая ценность одной записи превышает допустимый предел. Уменьши массу порции.");
+      return;
+    }
     updateCurrent(p => ({...p, meals: editingMeal
       ? p.meals.map(item => item.id === editingMeal.id ? { ...meal, id: editingMeal.id, createdAt: editingMeal.createdAt } : item)
       : [...p.meals,meal]}));
@@ -194,8 +225,16 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     if (!customName.trim() || vals.some(v=>!Number.isFinite(v)||v<0||v>1000) || (fiber!==null&&(!Number.isFinite(fiber)||fiber<0||fiber>1000))) {
       Alert.alert("Проверь продукт","Укажи название и корректные значения на 100 г. Клетчатку можно оставить пустой, если данных нет."); return;
     }
-    const item: CustomFood = {id:`${Date.now()}`,name:customName.trim(),kcal:vals[0],protein:vals[1],fat:vals[2],carbs:vals[3],fiber};
-    const next=[item,...customFoods].slice(0,300);
+    if (vals[0] > 1000 || vals.slice(1).some(value => value > 500)) {
+      Alert.alert("Проверь продукт", "Калорийность не должна превышать 1000 ккал, а белки, жиры и углеводы — 500 г на 100 г продукта.");
+      return;
+    }
+    if (customFoods.length >= 300) {
+      Alert.alert("Лимит продуктов", "Можно сохранить до 300 собственных продуктов. Удали ненужный продукт, чтобы добавить новый.");
+      return;
+    }
+    const item: CustomFood = {id:`${Date.now()}-${Math.random().toString(36).slice(2,7)}`,name:customName.trim(),kcal:vals[0],protein:vals[1],fat:vals[2],carbs:vals[3],fiber};
+    const next=[item,...customFoods];
     onCustomFoodsChange(next);
     setSelected(item); setMode("quick"); setAmount("100");
     setCustomName("");setCustomKcal("");setCustomProtein("");setCustomFat("");setCustomCarbs("");setCustomFiber("");
@@ -209,10 +248,17 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
       try{const result=await getDailyData(token,previous);previousData=result.data;}catch{}
       if(!previousData){
         const local=await SecureStore.getItemAsync(`putpath_day_${profileId}_${previous}`);
-        if(local){try{previousData=JSON.parse(local) as DailyData;}catch{}}
+        previousData = parseDailyCache(local)?.data ?? null;
       }
       if(!previousData){Alert.alert("Нет записей","За предыдущий день записей не найдено.");return;}
-      updateCurrent({...empty(),...previousData,meals:previousData.meals.map(m=>({...m,id:`${Date.now()}-${m.id}`,createdAt:Date.now()}))});
+      if (current.meals.length + previousData.meals.length > 100) {
+        Alert.alert("Слишком много записей", "После копирования дневник превысит лимит в 100 записей. Удали часть записей и попробуй снова.");
+        return;
+      }
+      updateCurrent(currentDay => ({
+        ...currentDay,
+        meals: [...currentDay.meals, ...previousData!.meals.map(m => ({ ...m, id: `${Date.now()}-${m.id}`, createdAt: Date.now() }))],
+      }));
       Alert.alert("Скопировано","Записи питания предыдущего дня добавлены в выбранный день.");
     } catch(e) { Alert.alert("Не удалось скопировать",e instanceof Error?e.message:"Проверь интернет."); }
     finally { setBusy(false); }

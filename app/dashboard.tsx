@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { router } from "expo-router";
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, KeyboardAvoidingView, Platform, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import { ApiError } from "../src/lib/api";
-import { getMyProfile, getSavedToken, logoutAccount, UserProfile } from "../src/lib/auth";
-import { getDailyData, getDailyRange, saveDailyData, DailyData } from "../src/lib/daily";
+import { getCachedProfile, getMyProfile, getSavedToken, logoutAccount, UserProfile } from "../src/lib/auth";
+import { getDailyData, getDailyRange, parseDailyCache, saveDailyData, serializeDailyCache, DailyData } from "../src/lib/daily";
 import ProgressContent from "../src/components/ProgressContent";
 import NutritionContent from "../src/components/NutritionContent";
 import MoreContent from "../src/components/MoreContent";
-import { AppData, emptyAppData, normalizeAppData, getAppData, saveAppData } from "../src/lib/appData";
+import { AppData, emptyAppData, normalizeAppData, parseAppDataCache, serializeAppDataCache, getAppData, saveAppData } from "../src/lib/appData";
 
 type Tab = "today" | "nutrition" | "progress" | "more";
 type Meal = { id: string; name: string; kcal: number; protein: number; fat: number; carbs: number; meal: string; createdAt: number };
@@ -63,9 +63,10 @@ export default function DashboardScreen() {
   const [mealFat, setMealFat] = useState("");
   const [mealCarbs, setMealCarbs] = useState("");
   const [mealType, setMealType] = useState("Обед");
-
-
-  const historyDates = useMemo(() => Array.from({ length: 7 }, (_, i) => dateOffset(i - 6)), []);
+  const dailySyncVersion = useRef(0);
+  const appDataSyncVersion = useRef(0);
+  const currentDate = todayKey();
+  const historyDates = useMemo(() => Array.from({ length: 7 }, (_, i) => dateOffset(i - 6)), [currentDate]);
   const historyFrom = dateOffset(-365);
   const selectedHistory = history[selectedHistoryDate] || emptyDay();
   const historyTotals = useMemo(() => historyDates.reduce((acc, key) => {
@@ -86,52 +87,65 @@ export default function DashboardScreen() {
       try {
         const token = await getSavedToken();
         if (!token) { router.replace("/login"); return; }
-        const data = await getMyProfile(token);
-        if (!active) return;
-        setProfile(data);
-        let initialAppData = emptyAppData();
-        const savedAppData = await SecureStore.getItemAsync(`putpath_appdata_${data.id}`);
-        if (savedAppData) {
-          try { initialAppData = normalizeAppData(JSON.parse(savedAppData)); }
-          catch { initialAppData = emptyAppData(); }
+        let user: UserProfile;
+        try {
+          user = await getMyProfile(token);
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) throw error;
+          const cachedProfile = await getCachedProfile();
+          if (!cachedProfile) throw error;
+          user = cachedProfile;
         }
+        if (!active) return;
+        setProfile(user);
+        const appDataKey = `putpath_appdata_${user.id}`;
+        const savedAppData = await SecureStore.getItemAsync(appDataKey);
+        const localAppCache = parseAppDataCache(savedAppData);
+        let initialAppData = localAppCache?.data ?? emptyAppData();
         try {
           const cloudAppData = await getAppData(token);
-          if (cloudAppData.data) initialAppData = normalizeAppData(cloudAppData.data);
-          else if (savedAppData) await saveAppData(token, initialAppData);
-        } catch { /* Keep local settings when the API is offline. */ }
-        if (active) { setAppData(initialAppData); setAppDataReady(true); }
-        const key = `putpath_day_${data.id}_${todayKey()}`;
-        const saved = await SecureStore.getItemAsync(key);
-        let localDay = emptyDay();
-        if (saved) {
-          try {
-            const parsed = JSON.parse(saved) as Partial<DayData>;
-            localDay = { ...emptyDay(), ...parsed, habits: Array.isArray(parsed.habits) ? parsed.habits : [], meals: Array.isArray(parsed.meals) ? parsed.meals : [] };
-          } catch { localDay = emptyDay(); }
+          if (localAppCache?.pendingSync && localAppCache.data) {
+            await saveAppData(token, localAppCache.data);
+            await SecureStore.setItemAsync(appDataKey, serializeAppDataCache(localAppCache.data, false));
+          } else if (cloudAppData.data) {
+            initialAppData = normalizeAppData(cloudAppData.data);
+            await SecureStore.setItemAsync(appDataKey, serializeAppDataCache(initialAppData, false));
+          } else if (localAppCache?.data) {
+            await saveAppData(token, localAppCache.data);
+            await SecureStore.setItemAsync(appDataKey, serializeAppDataCache(localAppCache.data, false));
+          }
+        } catch {
+          // A pending local snapshot remains authoritative until the server confirms the upload.
         }
+        if (active) { setAppData(initialAppData); setAppDataReady(true); }
+        const key = `putpath_day_${user.id}_${todayKey()}`;
+        const saved = await SecureStore.getItemAsync(key);
+        const localDayCache = parseDailyCache(saved);
+        const localDay = localDayCache?.data ?? emptyDay();
         let initialDay = localDay;
         try {
           const cloud = await getDailyData(token, todayKey());
-          if (cloud.data) {
-            initialDay = { ...emptyDay(), ...cloud.data };
-          } else if (saved) {
-            // Migrate the existing on-device day to the account's cloud record once.
+          if (localDayCache?.pendingSync && localDayCache.data) {
             await saveDailyData(token, todayKey(), localDay);
+            await SecureStore.setItemAsync(key, serializeDailyCache(localDay, false));
+          } else if (cloud.data) {
+            initialDay = { ...emptyDay(), ...cloud.data };
+            await SecureStore.setItemAsync(key, serializeDailyCache(initialDay, false));
+          } else if (localDayCache?.data) {
+            await saveDailyData(token, todayKey(), localDay);
+            await SecureStore.setItemAsync(key, serializeDailyCache(localDay, false));
           }
         } catch {
-          // Keep the locally cached day available when the API is temporarily offline.
+          // Keep the device snapshot available while the API is offline.
         }
-        if (active) {
-          setDay(initialDay);
-          setDataReady(true);
-        }
+        if (active) { setDay(initialDay); setDataReady(true); }
       } catch (error) {
         if (!active) return;
         if (error instanceof ApiError && error.status === 401) {
           await logoutAccount();
           router.replace("/login");
         } else {
+          Alert.alert("Не удалось открыть дневник", error instanceof Error ? error.message : "Проверь подключение.");
           router.replace("/profile");
         }
       } finally {
@@ -179,36 +193,51 @@ export default function DashboardScreen() {
 
   useEffect(() => {
     if (!dataReady || !storageKey) return;
+    const version = ++dailySyncVersion.current;
     const serialized = JSON.stringify(day);
-    SecureStore.setItemAsync(storageKey, serialized).catch(() => {
+    SecureStore.setItemAsync(storageKey, serializeDailyCache(day, true)).catch(() => {
       Alert.alert("Не удалось сохранить", "Проверь доступное место на устройстве и попробуй ещё раз.");
     });
     let cancelled = false;
     const timeout = setTimeout(async () => {
       try {
         const token = await getSavedToken();
-        if (!token || cancelled) return;
+        if (!token || cancelled || version !== dailySyncVersion.current) return;
         await saveDailyData(token, todayKey(), day);
+        if (!cancelled && version === dailySyncVersion.current) {
+          const cached = parseDailyCache(await SecureStore.getItemAsync(storageKey));
+          if (cached && JSON.stringify(cached.data) === serialized) {
+            await SecureStore.setItemAsync(storageKey, serializeDailyCache(day, false));
+          }
+        }
       } catch {
-        // Local save remains available; next launch will retry synchronization.
+        // Keep the pending snapshot for retry at the next launch or edit.
       }
     }, 500);
-    return () => {
-      cancelled = true;
-      clearTimeout(timeout);
-    };
+    return () => { cancelled = true; clearTimeout(timeout); };
   }, [day, dataReady, storageKey]);
 
   useEffect(() => {
     if (!appDataReady || !profile) return;
+    const version = ++appDataSyncVersion.current;
+    const storageKey = `putpath_appdata_${profile.id}`;
     const serialized = JSON.stringify(appData);
-    SecureStore.setItemAsync(`putpath_appdata_${profile.id}`, serialized).catch(() => {});
+    SecureStore.setItemAsync(storageKey, serializeAppDataCache(appData, true)).catch(() => {});
     let cancelled = false;
     const timeout = setTimeout(async () => {
       try {
         const token = await getSavedToken();
-        if (token && !cancelled) await saveAppData(token, appData);
-      } catch { /* Keep local settings; retry on the next change. */ }
+        if (!token || cancelled || version !== appDataSyncVersion.current) return;
+        await saveAppData(token, appData);
+        if (!cancelled && version === appDataSyncVersion.current) {
+          const cached = parseAppDataCache(await SecureStore.getItemAsync(storageKey));
+          if (cached && JSON.stringify(cached.data) === serialized) {
+            await SecureStore.setItemAsync(storageKey, serializeAppDataCache(appData, false));
+          }
+        }
+      } catch {
+        // Keep the pending snapshot for retry at the next launch or edit.
+      }
     }, 700);
     return () => { cancelled = true; clearTimeout(timeout); };
   }, [appData, appDataReady, profile]);
@@ -225,8 +254,10 @@ export default function DashboardScreen() {
   ];
 
   const totals = useMemo(() => day.meals.reduce((a, m) => ({
-    kcal: a.kcal + m.kcal, protein: a.protein + m.protein, fat: a.fat + m.fat, carbs: a.carbs + m.carbs, fiber: a.fiber + (m.fiber || 0),
-  }), { kcal: 0, protein: 0, fat: 0, carbs: 0, fiber: 0 }), [day.meals]);
+    kcal: a.kcal + m.kcal, protein: a.protein + m.protein, fat: a.fat + m.fat, carbs: a.carbs + m.carbs,
+    fiber: a.fiber + (typeof m.fiber === "number" ? m.fiber : 0),
+    fiberKnown: a.fiberKnown + (typeof m.fiber === "number" ? 1 : 0),
+  }), { kcal: 0, protein: 0, fat: 0, carbs: 0, fiber: 0, fiberKnown: 0 }), [day.meals]);
   // Personal nutrition targets are intentionally not guessed: the current profile API does not provide enough settings to calculate them safely.
   const streak = useMemo(() => {
     let count = 0;
@@ -242,7 +273,7 @@ export default function DashboardScreen() {
   }, [day, history]);
 
   function addWater(amount: number) {
-    setDay(d => ({ ...d, waterMl: Math.max(0, d.waterMl + amount) }));
+    setDay(d => ({ ...d, waterMl: Math.max(0, Math.min(20_000, d.waterMl + amount)) }));
   }
   function saveMeal() {
     const kcal = Number(mealKcal.replace(",", "."));
@@ -252,6 +283,10 @@ export default function DashboardScreen() {
     if (!mealName.trim() || !Number.isFinite(kcal) || kcal <= 0 || kcal > 5000 ||
         [p,f,c].some(v => !Number.isFinite(v) || v < 0 || v > 500)) {
       Alert.alert("Проверь запись", "Укажи название и калории. БЖУ можно оставить пустыми.");
+      return;
+    }
+    if (day.meals.length >= 100) {
+      Alert.alert("Лимит записей", "В одном дне можно сохранить не более 100 записей питания.");
       return;
     }
     const item: Meal = { id: `${Date.now()}-${Math.random().toString(36).slice(2,7)}`, name: mealName.trim(), kcal, protein: p, fat: f, carbs: c, meal: mealType, createdAt: Date.now() };
@@ -323,7 +358,7 @@ export default function DashboardScreen() {
                   <Macro label="Белки" value={totals.protein} color={C.blue} />
                   <Macro label="Жиры" value={totals.fat} color={C.pink} />
                   <Macro label="Углеводы" value={totals.carbs} color={C.amber} />
-                  <Macro label="Клетчатка" value={totals.fiber} color={C.fiber} />
+                  <Macro label={totals.fiberKnown > 0 && totals.fiberKnown < day.meals.length ? "Клетчатка · частично" : "Клетчатка"} value={totals.fiberKnown > 0 ? totals.fiber : null} color={C.fiber} />
                 </View>
               </View>
               {day.meals.length === 0 ? <Text style={styles.helper}>Добавь первый приём пищи — калории и БЖУ появятся здесь.</Text> : <Text style={styles.helper}>Записей сегодня: {day.meals.length}. Значения введены тобой и носят справочный характер.</Text>}
@@ -350,7 +385,7 @@ export default function DashboardScreen() {
                 </View>
               </View>
               <View style={[styles.card, styles.flexCard]}>
-                <View style={styles.sectionHeading}><Text style={styles.cardTitle}>✅ Привычки дня</Text><Text style={styles.target}>{day.habits.length}/{habitDefaults.length}</Text></View>
+                <View style={styles.sectionHeading}><Text style={styles.cardTitle}>✅ Привычки дня</Text><Text style={styles.target}>{day.habits.length}/{todayHabits.length}</Text></View>
                 {todayHabits.map(h => {
                   const done = day.habits.includes(h.id);
                   return <Pressable key={h.id} style={styles.habitRow} onPress={() => setDay(d => ({ ...d, habits: done ? d.habits.filter(x => x !== h.id) : [...d.habits, h.id] }))}>
@@ -413,9 +448,9 @@ function TodayHero({ name, goal, onProfile }: { name: string; goal: string; onPr
     <Text style={styles.priority}>Не нужно делать всё идеально. Достаточно одного полезного шага сегодня.</Text>
   </View>;
 }
-function Macro({ label, value, target, color }: { label: string; value: number; target?: number; color: string }) {
-  const pct = target ? Math.max(0, Math.min(100, value / target * 100)) : 0;
-  return <View style={styles.macro}><View style={styles.macroTop}><View style={[styles.dot,{backgroundColor:color}]} /><Text style={styles.macroName}>{label}</Text><Text style={styles.macroValue}>{fmt(value)} г{target ? ` / ${fmt(target)} г` : ""}</Text></View><View style={styles.macroTrack}><View style={[styles.macroFill,{width:`${pct}%`,backgroundColor:color}]} /></View></View>;
+function Macro({ label, value, target, color }: { label: string; value: number | null; target?: number; color: string }) {
+  const pct = target && value !== null ? Math.max(0, Math.min(100, value / target * 100)) : 0;
+  return <View style={styles.macro}><View style={styles.macroTop}><View style={[styles.dot,{backgroundColor:color}]} /><Text style={styles.macroName}>{label}</Text><Text style={styles.macroValue}>{value === null ? "—" : `${fmt(value)} г${target ? ` / ${fmt(target)} г` : ""}`}</Text></View><View style={styles.macroTrack}><View style={[styles.macroFill,{width:`${pct}%`,backgroundColor:color}]} /></View></View>;
 }
 function NavItem({ icon, label, active, onPress }: { icon: string; label: string; active: boolean; onPress: () => void }) {
   return <Pressable onPress={onPress} style={styles.navItem}><View style={[styles.navIconWrap, active && styles.navIconActive]}><Text style={styles.navIcon}>{icon}</Text></View><Text style={[styles.navLabel, active && styles.navLabelActive]}>{label}</Text></Pressable>;

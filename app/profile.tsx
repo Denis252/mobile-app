@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { router } from "expo-router";
 import { ActivityIndicator, Alert, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiError } from "../src/lib/api";
-import { getMyProfile, getSavedToken, logoutAccount, saveMyProfile, UserProfile } from "../src/lib/auth";
+import { getCachedProfile, getMyProfile, getSavedToken, logoutAccount, saveMyProfile, UserProfile } from "../src/lib/auth";
 
 export default function ProfileScreen() {
   const [token, setToken] = useState<string | null>(null);
@@ -20,7 +20,15 @@ export default function ProfileScreen() {
       try {
         const saved = await getSavedToken();
         if (!saved) { router.replace("/login"); return; }
-        const profile: UserProfile = await getMyProfile(saved);
+        let profile: UserProfile;
+        try {
+          profile = await getMyProfile(saved);
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) throw error;
+          const cached = await getCachedProfile();
+          if (!cached) throw error;
+          profile = cached;
+        }
         if (!active) return;
         setToken(saved);
         setName(profile.name ?? "");
@@ -50,8 +58,13 @@ export default function ProfileScreen() {
     }
     const numberOrNull = (value: string) => value.trim() ? Number(value.replace(",", ".")) : null;
     const ageValue = numberOrNull(age), heightValue = numberOrNull(height), weightValue = numberOrNull(weight);
-    if ([ageValue, heightValue, weightValue].some(v => v !== null && (!Number.isFinite(v) || v <= 0))) {
-      Alert.alert("Проверьте значения", "Возраст, рост и вес должны быть положительными числами.");
+    if (
+      (ageValue !== null && (!Number.isInteger(ageValue) || ageValue < 1 || ageValue > 120)) ||
+      (heightValue !== null && (!Number.isFinite(heightValue) || heightValue <= 0 || heightValue > 300)) ||
+      (weightValue !== null && (!Number.isFinite(weightValue) || weightValue <= 0 || weightValue > 500)) ||
+      goal.length > 500
+    ) {
+      Alert.alert("Проверьте значения", "Возраст: целое число от 1 до 120; рост: до 300 см; вес: до 500 кг; цель: не более 500 символов.");
       return;
     }
     setBusy(true);

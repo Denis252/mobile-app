@@ -3,8 +3,12 @@ import jwt, { type JwtPayload } from "jsonwebtoken";
 
 const jwtSecret = process.env.JWT_SECRET ?? "";
 
-if (!jwtSecret || jwtSecret.length < 32) {
-  throw new Error("JWT_SECRET must be set and contain at least 32 characters.");
+if (
+  jwtSecret.length < 32 ||
+  jwtSecret === "replace-this-with-a-random-secret-at-least-32-characters" ||
+  jwtSecret.trim() !== jwtSecret
+) {
+  throw new Error("JWT_SECRET must be a private random value of at least 32 characters; the example placeholder is not allowed.");
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {

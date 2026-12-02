@@ -30,6 +30,7 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
   const [recipeQuery,setRecipeQuery]=useState(""); const [recipeCategory,setRecipeCategory]=useState("Все");
   const [selectedRecipe,setSelectedRecipe]=useState<BudgetRecipe|null>(null);
   const [recipePortionGrams,setRecipePortionGrams]=useState("");
+  const [recipeYieldGrams,setRecipeYieldGrams]=useState("");
   const [favoritesOnly,setFavoritesOnly]=useState(false);
   const [weekMenu,setWeekMenu]=useState<BudgetRecipe[]>([]);
   const [coachText,setCoachText]=useState(""); const [coachReply,setCoachReply]=useState("Привет! 🌿 Я могу подсказать про питание, воду, привычки, сон и движение. Спроси, что тебя интересует.");
@@ -64,6 +65,11 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
     setWeekMenu(next);nav("week");
   }
   function addWeekShopping(){
+    const ingredientCount = weekMenu.reduce((count, recipe) => count + recipe.ingredients.length, 0);
+    if (data.shoppingList.length + ingredientCount > 1000) {
+      Alert.alert("Лимит покупок", "Список покупок близок к лимиту в 1000 позиций. Удали лишнее перед добавлением меню.");
+      return;
+    }
     onChange(p=>{
       const list=[...p.shoppingList];
       for(const recipe of weekMenu)for(const ingredient of recipe.ingredients){
@@ -77,20 +83,31 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
   }
   function addGoal(){
     const target=Number(goalTarget.replace(",","."));
-    if(!goalTitle.trim()||!Number.isFinite(target)||target<=0){Alert.alert("Проверь цель","Укажи название и значение цели больше нуля.");return;}
+    if(!goalTitle.trim() || goalTitle.trim().length > 100 || !Number.isFinite(target) || target <= 0 || target > 1_000_000 || goalUnit.trim().length > 20){
+      Alert.alert("Проверь цель","Укажи название до 100 символов, единицу до 20 символов и значение от 0 до 1 000 000.");
+      return;
+    }
+    if(data.goals.length >= 100){Alert.alert("Лимит целей","Можно сохранить до 100 целей.");return;}
     onChange(p=>({...p,goals:[...p.goals,{id:id(),title:goalTitle.trim(),category:"Личное",unit:goalUnit.trim()||"раз",current:0,target,done:false}]}));
     setGoalTitle("");setGoalTarget("10");
   }
   function addTask(){
     if(!taskTitle.trim())return;
+    if(taskTitle.trim().length>120){Alert.alert("Слишком длинная задача","Название задачи должно быть не длиннее 120 символов.");return;}
+    if(data.tasks.length>=500){Alert.alert("Лимит задач","Можно сохранить до 500 небольших шагов.");return;}
     onChange(p=>({...p,tasks:[...p.tasks,{id:id(),title:taskTitle.trim(),done:false}]}));setTaskTitle("");
   }
   function addShopping(name=shopName,amount=Number(shopAmount),unit="шт.",emoji="🛒"){
-    if(!name.trim()||!Number.isFinite(amount)||amount<=0)return;
+    if(!name.trim()||name.trim().length>120||!Number.isFinite(amount)||amount<=0||amount>100_000)return;
+    if(data.shoppingList.length>=1000){Alert.alert("Лимит покупок","Можно сохранить до 1000 позиций в списке покупок.");return;}
     onChange(p=>({...p,shoppingList:[...p.shoppingList,{id:id(),name:name.trim(),amount,unit,checked:false,emoji}]}));
     setShopName("");setShopAmount("1");
   }
   function addRecipeToShopping(recipe:BudgetRecipe){
+    if (data.shoppingList.length + recipe.ingredients.length > 1000) {
+      Alert.alert("Лимит покупок", "Освободи место в списке: максимум 1000 позиций.");
+      return;
+    }
     onChange(p=>{
       const list=[...p.shoppingList];
       for(const ingredient of recipe.ingredients){
@@ -105,26 +122,42 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
   function openRecipe(recipe:BudgetRecipe){
     setSelectedRecipe(recipe);
     setRecipePortionGrams("");
+    const ingredientMass = recipe.ingredients.reduce((n,x)=>n+x.amount,0);
+    setRecipeYieldGrams(String(Math.round(ingredientMass + recipe.addedWaterGrams)));
     nav("recipe");
   }
   function addRecipeToDiary(recipe:BudgetRecipe){
-    const fullGrams=recipe.ingredients.reduce((n,x)=>n+x.amount,0);
+    const fullGrams=Number(recipeYieldGrams.replace(",","."));
     const eatenGrams=Number(recipePortionGrams.replace(",","."));
-    if(!Number.isFinite(eatenGrams)||eatenGrams<=0||eatenGrams>10000){
-      Alert.alert("Проверь порцию","Укажи съеденную порцию в граммах от 1 до 10 000.");
+    if (!Number.isFinite(fullGrams) || fullGrams <= 0 || fullGrams > 10000) {
+      Alert.alert("Проверь выход блюда", "Укажи массу всего приготовленного блюда от 1 до 10 000 г.");
+      return;
+    }
+    if(!Number.isFinite(eatenGrams)||eatenGrams<=0||eatenGrams>fullGrams){
+      Alert.alert("Проверь порцию","Порция должна быть больше нуля и не превышать массу всего приготовленного блюда.");
+      return;
+    }
+    if (day.meals.length >= 100) {
+      Alert.alert("Лимит записей", "В одном дне можно сохранить не более 100 записей питания.");
       return;
     }
     const ratio=eatenGrams/fullGrams;
     const meal:DailyMeal={id:id(),name:recipe.name,kcal:recipe.kcal*ratio,protein:recipe.protein*ratio,fat:recipe.fat*ratio,carbs:recipe.carbs*ratio,fiber:recipe.fiber*ratio,meal:recipe.meal==="breakfast"?"Завтрак":recipe.meal==="lunch"?"Обед":recipe.meal==="dinner"?"Ужин":"Перекус",createdAt:Date.now(),grams:eatenGrams,unit:"г",foodId:recipe.id};
+    if (meal.kcal > 5000 || meal.protein > 500 || meal.fat > 500 || meal.carbs > 500 || meal.fiber > 500) {
+      Alert.alert("Проверь порцию", "Пищевая ценность одной записи превышает допустимый предел.");
+      return;
+    }
     onDayChange(p=>({...p,meals:[...p.meals,meal]}));
     Alert.alert("Добавлено в дневник", `Записана порция ${fmt(eatenGrams)} г. Пищевая ценность рассчитана пропорционально.`);
   }
   function addReminder(){
-    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(remTime)||!remLabel.trim()){Alert.alert("Проверь напоминание","Укажи текст и время в формате ЧЧ:ММ.");return;}
+    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(remTime)||!remLabel.trim()||remLabel.trim().length>80){Alert.alert("Проверь напоминание","Укажи текст до 80 символов и время в формате ЧЧ:ММ.");return;}
+    if(data.reminders.length>=50){Alert.alert("Лимит напоминаний","Можно сохранить до 50 напоминаний.");return;}
     onChange(p=>({...p,reminders:[...p.reminders,{id:id(),label:remLabel.trim(),time:remTime,enabled:true}].sort((a,b)=>a.time.localeCompare(b.time))}));
   }
   function addHabit(){
     if(!habitLabel.trim())return;
+    if(habitLabel.trim().length>60 || habitEmoji.trim().length>12){Alert.alert("Проверь привычку","Название должно быть до 60 символов, а эмодзи — до 12 символов.");return;}
     if(data.customHabits.length>=30){Alert.alert("Лимит привычек","Можно добавить до 30 собственных привычек.");return;}
     onChange(p=>({...p,customHabits:[...p.customHabits,{id:id(),label:habitLabel.trim(),emoji:habitEmoji.trim()||"🌿"}]}));setHabitLabel("");
   }
@@ -141,8 +174,8 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
       const token=await getSavedToken();if(!token)throw new Error("Войди в аккаунт снова.");
       const daily=await getDailyRange(token,exportFromKey(),todayKey());
       const rows=[["Дата","Приём","Продукт","Граммы","Ккал","Белки","Жиры","Углеводы","Клетчатка"]];
-      for(const entry of daily.entries)for(const m of entry.data.meals)rows.push([entry.date,m.meal,m.name,String(m.grams||""),String(m.kcal),String(m.protein),String(m.fat),String(m.carbs),String(m.fiber||0)]);
-      const csv=rows.map(row=>row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\\n");
+      for(const entry of daily.entries)for(const m of entry.data.meals)rows.push([entry.date,m.meal,m.name,String(m.grams||""),String(m.kcal),String(m.protein),String(m.fat),String(m.carbs),m.fiber == null ? "" : String(m.fiber)]);
+      const csv=rows.map(row=>row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\n");
       await Share.share({title:"Дневник питания CSV",message:csv});
     }catch(e){Alert.alert("Не удалось экспортировать",e instanceof Error?e.message:"Проверь интернет.");}
   }
@@ -153,8 +186,8 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
       if(!next||!Array.isArray(next.goals)||!Array.isArray(next.shoppingList)||!next.settings||typeof next.settings!=="object"||Array.isArray(next.settings))throw new Error("Формат файла не распознан или файл повреждён.");
       const merged=normalizeAppData(next);
       const token=await getSavedToken();if(!token)throw new Error("Войди в аккаунт снова.");
-      onChange(merged);
       await saveAppData(token,merged);
+      onChange(merged);
       if(Array.isArray(parsed.dailyEntries)){
         for(const entry of parsed.dailyEntries){
           if(entry?.date&&entry?.data)await saveDailyData(token,entry.date,entry.data);
@@ -201,7 +234,7 @@ export default function MoreContent({data,onChange,day,onDayChange,onProfile,onL
     {page==="settings"&&<>{header("Настройки и данные","Часть настроек применяется сразу, изменения синхронизируются с аккаунтом.")}<View style={s.card}><Text style={s.cardTitle}>Внешний вид</Text><Text style={s.sub}>Настройки темы и акцента временно скрыты: сейчас они не меняют все карточки и разделы согласованно. Вернём выбор оформления после полной реализации во всём приложении.</Text><Text style={s.fieldLabel}>Личный ориентир воды, мл</Text><View style={s.row}><Small label="Не задавать" active={data.settings.waterGoalMl===null} onPress={()=>onChange(p=>({...p,settings:{...p.settings,waterGoalMl:null}}))}/><Small label="1500" active={data.settings.waterGoalMl===1500} onPress={()=>onChange(p=>({...p,settings:{...p.settings,waterGoalMl:1500}}))}/><Small label="2000" active={data.settings.waterGoalMl===2000} onPress={()=>onChange(p=>({...p,settings:{...p.settings,waterGoalMl:2000}}))}/><Small label="2500" active={data.settings.waterGoalMl===2500} onPress={()=>onChange(p=>({...p,settings:{...p.settings,waterGoalMl:2500}}))}/><Small label="3000" active={data.settings.waterGoalMl===3000} onPress={()=>onChange(p=>({...p,settings:{...p.settings,waterGoalMl:3000}}))}/></View><Text style={s.sub}>{data.settings.waterGoalMl===null?"Ориентир не задан. Можно просто отмечать выпитую воду.":`Выбранный ориентир: ${fmt(data.settings.waterGoalMl)} мл.`} Это настройка для наблюдения, а не медицинское назначение; потребности различаются.</Text><Primary label="Открыть личный профиль" onPress={onProfile}/></View><View style={s.card}><Text style={s.cardTitle}>Привычки на каждый день</Text><View style={s.row}><TextInput style={s.inputFlex} value={habitEmoji} onChangeText={setHabitEmoji} placeholder="🌿"/><TextInput style={s.inputFlex} value={habitLabel} onChangeText={setHabitLabel} placeholder="Название привычки"/></View><Primary label="Добавить привычку" onPress={addHabit}/>{data.customHabits.map(h=><View key={h.id} style={s.listRow}><Text style={s.listText}>{h.emoji} {h.label}</Text><Pressable onPress={()=>onChange(p=>({...p,customHabits:p.customHabits.filter(x=>x.id!==h.id)}))}><Text style={s.remove}>×</Text></Pressable></View>)}</View></>}
     {page==="recipes"&&<>{header("Бюджетные рецепты","200 идей · пищевая ценность рассчитана приблизительно по ингредиентам.")}<View style={s.row}><Small label="📅 Меню на 7 дней" onPress={generateWeekMenu}/><Small label={favoritesOnly?"★ Все рецепты":"☆ Избранное"} active={favoritesOnly} onPress={()=>setFavoritesOnly(v=>!v)}/></View><TextInput style={s.input} value={recipeQuery} onChangeText={setRecipeQuery} placeholder="Найти рецепт…"/><View style={s.row}>{["Все","Завтраки","Супы","Горячее","Салаты","Перекусы"].map(c=><Small key={c} label={c} active={recipeCategory===c} onPress={()=>setRecipeCategory(c)}/>)}</View>{filteredRecipes.map(r=><Pressable key={r.id} style={s.card} onPress={()=>{openRecipe(r);}}><View style={s.row}><Text style={s.recipeEmoji}>{r.emoji}</Text><View style={{flex:1}}><Text style={s.cardTitle}>{r.name}</Text><Text style={s.sub}>{r.category} · {r.minutes} мин · {r.costLevel===1?"экономно":"умеренно"} · {fmt(r.kcal)} ккал</Text></View><Text style={s.star}>{data.favorites.includes(r.id)?"★":"☆"}</Text></View><Pressable onPress={()=>onChange(p=>({...p,favorites:p.favorites.includes(r.id)?p.favorites.filter(x=>x!==r.id):[...p.favorites,r.id]}))}><Text style={s.link}>{data.favorites.includes(r.id)?"Убрать из избранного":"☆ В избранное"}</Text></Pressable></Pressable>)}</>}
     {page==="week"&&<>{header("Меню на 7 дней","21 блюдо из библиотеки бюджетных рецептов.")}{Array.from({length:7},(_,d)=><View key={d} style={s.card}><Text style={s.cardTitle}>День {d+1}</Text>{weekMenu.slice(d*3,d*3+3).map((r,i)=><View key={r.id} style={s.listRow}><Text style={s.recipeEmoji}>{r.emoji}</Text><View style={{flex:1}}><Text style={s.listText}>{["Завтрак","Обед","Ужин"][i]} · {r.name}</Text><Text style={s.sub}>{fmt(r.kcal)} ккал · {r.minutes} мин</Text></View><Pressable onPress={()=>{openRecipe(r);}}><Text style={s.link}>Открыть</Text></Pressable></View>)}</View>)}<Primary label="🛒 Добавить ингредиенты на неделю в покупки" onPress={addWeekShopping}/></>}
-    {page==="recipe"&&selectedRecipe&&<>{header(selectedRecipe.name,`${selectedRecipe.category} · ${selectedRecipe.minutes} минут`)}<View style={s.card}><Text style={s.cardTitle}>Пищевая ценность всего рецепта · оценка</Text><Text style={s.sub}>{fmt(selectedRecipe.kcal)} ккал · Б {fmt(selectedRecipe.protein)} г · Ж {fmt(selectedRecipe.fat)} г · У {fmt(selectedRecipe.carbs)} г</Text><Text style={s.fieldLabel}>Сколько ты съел(а)? · граммы (ориентировочно)</Text><TextInput style={s.input} value={recipePortionGrams} onChangeText={setRecipePortionGrams} keyboardType="decimal-pad" placeholder="Укажи свою порцию, например 250"/><Text style={s.sub}>Масса указанных ингредиентов: {fmt(selectedRecipe.ingredients.reduce((n,x)=>n+x.amount,0))} г до приготовления. Укажи свою порцию: точная масса готового блюда может отличаться.</Text><Text style={s.fieldLabel}>Ингредиенты</Text>{selectedRecipe.ingredients.map(i=><Text key={i.id} style={s.listText}>{i.emoji} {i.name} — {fmt(i.amount)} {i.unit}</Text>)}<Text style={s.fieldLabel}>Приготовление</Text>{selectedRecipe.steps.map((x,i)=><Text key={i} style={s.listText}>{i+1}. {x}</Text>)}<Primary label="＋ Добавить в покупки" onPress={()=>addRecipeToShopping(selectedRecipe)}/><Primary label="🍽 Записать в дневник сегодня" onPress={()=>addRecipeToDiary(selectedRecipe)}/></View></>}
+    {page==="recipe"&&selectedRecipe&&<>{header(selectedRecipe.name,`${selectedRecipe.category} · ${selectedRecipe.minutes} минут`)}<View style={s.card}><Text style={s.cardTitle}>Пищевая ценность всего рецепта · оценка</Text><Text style={s.sub}>{fmt(selectedRecipe.kcal)} ккал · Б {fmt(selectedRecipe.protein)} г · Ж {fmt(selectedRecipe.fat)} г · У {fmt(selectedRecipe.carbs)} г</Text><Text style={s.fieldLabel}>Вес всего готового блюда, г</Text><TextInput style={s.input} value={recipeYieldGrams} onChangeText={setRecipeYieldGrams} keyboardType="decimal-pad" placeholder="Взвесь готовое блюдо целиком"/><Text style={s.sub}>Начальная оценка учитывает ингредиенты и только точно указанную в рецепте воду ({fmt(selectedRecipe.addedWaterGrams)} мл). Лучше взвесить всё готовое блюдо: испарение и неуказанная жидкость меняют итоговую массу.</Text><Text style={s.fieldLabel}>Сколько ты съел(а)? · граммы</Text><TextInput style={s.input} value={recipePortionGrams} onChangeText={setRecipePortionGrams} keyboardType="decimal-pad" placeholder="Например, 250"/><Text style={s.fieldLabel}>Ингредиенты</Text>{selectedRecipe.ingredients.map(i=><Text key={i.id} style={s.listText}>{i.emoji} {i.name} — {fmt(i.amount)} {i.unit}</Text>)}<Text style={s.fieldLabel}>Приготовление</Text>{selectedRecipe.steps.map((x,i)=><Text key={i} style={s.listText}>{i+1}. {x}</Text>)}<Primary label="＋ Добавить в покупки" onPress={()=>addRecipeToShopping(selectedRecipe)}/><Primary label="🍽 Записать в дневник сегодня" onPress={()=>addRecipeToDiary(selectedRecipe)}/></View></>}
     {page==="shopping"&&<>{header("Список покупок",`${unchecked} осталось купить · ${data.shoppingList.length-unchecked} готово`)}<View style={s.card}><View style={s.row}><TextInput style={s.inputFlex} value={shopName} onChangeText={setShopName} placeholder="Название продукта"/><TextInput style={s.amountInput} value={shopAmount} onChangeText={setShopAmount} keyboardType="decimal-pad" placeholder="Кол."/><Primary label="＋" onPress={()=>addShopping()}/></View><View style={s.track}><View style={[s.fill,{width:`${data.shoppingList.length?(data.shoppingList.length-unchecked)/data.shoppingList.length*100:0}%`}]}/></View>{data.shoppingList.map(x=><View key={x.id} style={s.listRow}><Pressable onPress={()=>onChange(p=>({...p,shoppingList:p.shoppingList.map(y=>y.id===x.id?{...y,checked:!y.checked}:y)}))}><Text style={s.check}>{x.checked?"☑":"□"}</Text></Pressable><Text style={[s.listText,x.checked&&s.strike]}>{x.emoji||"🛒"} {x.name} · {fmt(x.amount)} {x.unit}</Text><Pressable onPress={()=>onChange(p=>({...p,shoppingList:p.shoppingList.filter(y=>y.id!==x.id)}))}><Text style={s.remove}>×</Text></Pressable></View>)}{data.shoppingList.length>0&&<Primary label="Удалить купленное" onPress={()=>onChange(p=>({...p,shoppingList:p.shoppingList.filter(x=>!x.checked)}))}/>}</View></>}
     {page==="reminders"&&<>{header("Напоминания","Срабатывают внутри приложения, когда оно открыто.")}<View style={s.card}><TextInput style={s.input} value={remLabel} onChangeText={setRemLabel} placeholder="Текст напоминания"/><TextInput style={s.input} value={remTime} onChangeText={setRemTime} placeholder="ЧЧ:ММ" keyboardType="numbers-and-punctuation"/><Primary label="Добавить напоминание" onPress={addReminder}/>{data.reminders.map(r=><View key={r.id} style={s.listRow}><Pressable onPress={()=>onChange(p=>({...p,reminders:p.reminders.map(x=>x.id===r.id?{...x,enabled:!x.enabled}:x)}))}><Text style={s.check}>{r.enabled?"🔔":"🔕"}</Text></Pressable><Text style={s.listText}>{r.time} · {r.label}</Text><Pressable onPress={()=>onChange(p=>({...p,reminders:p.reminders.filter(x=>x.id!==r.id)}))}><Text style={s.remove}>×</Text></Pressable></View>)}</View></>}
     {page==="guide"&&<>{header("Как пользоваться","Короткий обзор основных разделов.")}{[["🏠 Сегодня","Отмечай самочувствие, энергию, воду и привычки. Записывай еду по мере необходимости."],["🍽 Питание","Ищи продукты в каталоге, указывай порцию и смотри дневные итоги и историю."],["📊 Прогресс","Смотри на динамику веса, шагов, фото и регулярности."],["☰ Ещё","Веди цели, планируй покупки, используй рецепты и сохраняй резервные копии."]].map(([a,b])=><View key={a} style={s.card}><Text style={s.cardTitle}>{a}</Text><Text style={s.sub}>{b}</Text></View>)}<View style={s.card}><Text style={s.cardTitle}>О принципах питания</Text><Text style={s.sub}>ВОЗ выделяет четыре основы здорового рациона: достаточность, баланс, умеренность и разнообразие. Состав питания зависит от возраста, активности, культуры и доступных продуктов. В качестве общего ориентира можно сочетать овощи и фрукты, бобовые, цельные злаки и подходящие источники белка; чрезмерное количество соли, свободных сахаров и нездоровых жиров стоит ограничивать. Это образовательная справка, а не персональное назначение.</Text><Pressable onPress={()=>Linking.openURL("https://www.who.int/news-room/fact-sheets/detail/healthy-diet").catch(()=>Alert.alert("Не удалось открыть источник","Проверь подключение к интернету."))}><Text style={s.link}>Источник: ВОЗ · Здоровое питание ↗</Text></Pressable></View></>}

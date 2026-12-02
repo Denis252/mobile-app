@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, router } from "expo-router";
-import { Alert, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiError } from "../src/lib/api";
 import { registerAccount } from "../src/lib/auth";
 
@@ -31,7 +31,8 @@ export default function RegisterScreen() {
 
   return (
     <SafeAreaView style={styles.page}>
-      <View style={styles.content}>
+      <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>П У Т Ь</Text>
         <Text style={styles.title}>Начнём с малого</Text>
         <Text style={styles.copy}>Создайте аккаунт — ваш путь будет сохраняться.</Text>
@@ -46,14 +47,16 @@ export default function RegisterScreen() {
         </Pressable>
         <Text style={styles.bottom}>Уже есть аккаунт? <Link href="/login" style={styles.link}>Войти</Link></Text>
         <Link href="/" style={styles.back}>← На главную</Link>
-      </View>
+      </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: "#F8F8F3" },
-  content: { flex: 1, justifyContent: "center", padding: 28 },
+  keyboard: { flex: 1 },
+  content: { flexGrow: 1, justifyContent: "center", padding: 28, paddingBottom: 36 },
   brand: { color: "#315D48", letterSpacing: 5, fontSize: 13, fontWeight: "700", marginBottom: 30 },
   title: { color: "#20352C", fontFamily: "Georgia", fontSize: 32 },
   copy: { color: "#738178", fontSize: 15, marginTop: 10, marginBottom: 18 },
