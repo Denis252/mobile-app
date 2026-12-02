@@ -47,7 +47,7 @@ const SEARCH_INDEX = FOOD_CATALOG.map((food) => ({
 
 export function searchFoods(query: string, category = "Все", limit = 60): FoodRecord[] {
   const q = normalize(query);
-  const terms = q.split(/\\s+/).filter(Boolean);
+  const terms = q.split(/\s+/).filter(Boolean);
   const inCategory = (food: FoodRecord) => category === "Все" || category === food.category ||
     (category === "Завтрак" && /овся|каша|яйц|творог/.test(normalize(food.name)));
 
