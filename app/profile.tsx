@@ -52,8 +52,8 @@ export default function ProfileScreen() {
   }, []);
 
   async function save() {
-    if (!token || !name.trim()) {
-      Alert.alert("Укажите имя", "Имя нужно, чтобы сохранить профиль.");
+    if (!token || !name.trim() || name.trim().length > 80) {
+      Alert.alert("Проверьте имя", "Укажите имя длиной от 1 до 80 символов.");
       return;
     }
     const numberOrNull = (value: string) => value.trim() ? Number(value.replace(",", ".")) : null;
