@@ -192,7 +192,9 @@ export default function ProgressContent({ history, profileWeight, profileId }: P
   }
   function addNote(){
     const text=noteInput.trim();if(!text)return;
-    setData(p=>({...p,notes:[...p.notes,{id:`${Date.now()}`,date:T,text}]}));setNoteInput("");
+    if (text.length > 160) { Alert.alert("Слишком длинная заметка", "Заметка должна быть не длиннее 160 символов."); return; }
+    if (data.notes.length >= 500) { Alert.alert("Лимит заметок", "Можно сохранить до 500 личных побед."); return; }
+    setData(p=>({...p,notes:[...p.notes,{id:`${Date.now()}-${Math.random().toString(36).slice(2,7)}`,date:T,text}]}));setNoteInput("");
   }
   async function addPhoto(){
     if(!cloudReady){Alert.alert("Фото требуют подключения","Подключись к интернету, чтобы загрузить снимок в облако. Вес, шаги и заметки можно записывать офлайн.");return;}
