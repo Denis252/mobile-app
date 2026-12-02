@@ -186,9 +186,10 @@ export default function ProgressContent({ history, profileWeight, profileId }: P
   }
   function addSteps(){
     const n=Number(stepInput);
-    if(!Number.isInteger(n)||n<1||n>100000){Alert.alert("Проверь шаги","Добавь от 1 до 100 000 шагов.");return;}
+    const currentSteps = data.stepsByDate[T] || 0;
+    if(!Number.isInteger(n)||n<1||n>100000||currentSteps+n>100000){Alert.alert("Проверь шаги","Общее число шагов за день не должно превышать 100 000.");return;}
     if(sensor) pedometerBase.current += n;
-    setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:(p.stepsByDate[T]||0)+n}}));setStepInput("");
+    setData(p=>({...p,stepsByDate:{...p.stepsByDate,[T]:Math.min(100000,(p.stepsByDate[T]||0)+n)}}));setStepInput("");
   }
   function addNote(){
     const text=noteInput.trim();if(!text)return;
@@ -225,7 +226,7 @@ export default function ProgressContent({ history, profileWeight, profileId }: P
           setData(p=>({...p,stepsByDate:{...p.stepsByDate,[currentDate]:0}}));
           return;
         }
-        setData(p=>({...p,stepsByDate:{...p.stepsByDate,[currentDate]:pedometerBase.current+Math.max(0,result.steps-pedometerLastCount.current)}}));
+        setData(p=>({...p,stepsByDate:{...p.stepsByDate,[currentDate]:Math.min(100000,pedometerBase.current+Math.max(0,result.steps-pedometerLastCount.current))}}));
       });
       setSensor(true);
       Alert.alert("Шагомер включён","Подсчёт работает, пока приложение активно. Для фонового подсчёта нужна отдельная настройка.");
