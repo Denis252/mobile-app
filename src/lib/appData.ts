@@ -65,7 +65,7 @@ export function parseAppDataCache(raw: string | null): AppDataCacheSnapshot | nu
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const value = parsed as Record<string, unknown>;
     const isEnvelope = !!value.data && typeof value.data === "object" && !Array.isArray(value.data);
-    return { data: normalizeAppData(isEnvelope ? value.data : value), pendingSync: isEnvelope && value.pendingSync === true };
+    return { data: normalizeAppData(isEnvelope ? value.data : value), pendingSync: !isEnvelope || value.pendingSync === true };
   } catch { return null; }
 }
 export function serializeAppDataCache(data: AppData, pendingSync: boolean): string {
