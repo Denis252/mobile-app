@@ -83,9 +83,11 @@ export async function saveMyProfile(
     goal: string;
   },
 ): Promise<UserProfile> {
-  return apiRequest<UserProfile>("/users/me", {
+  const profile = await apiRequest<UserProfile>("/users/me", {
     method: "PATCH",
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify(input),
   });
+  await cacheProfile(profile);
+  return profile;
 }
