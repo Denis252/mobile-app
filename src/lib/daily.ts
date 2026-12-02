@@ -69,7 +69,7 @@ export function parseDailyCache(raw: string | null): DailyCacheSnapshot | null {
         habits: Array.isArray(candidate.habits) ? candidate.habits.filter((item): item is string => typeof item === "string" && item.length > 0 && item.length <= 40).slice(0, 33) : [],
         meals: Array.isArray(candidate.meals) ? candidate.meals.filter(item => !!item && typeof item === "object").slice(0, 100) as DailyMeal[] : [],
       },
-      pendingSync: envelope && value.pendingSync === true,
+      pendingSync: !envelope || value.pendingSync === true,
     };
   } catch { return null; }
 }
