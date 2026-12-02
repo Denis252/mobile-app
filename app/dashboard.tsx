@@ -51,6 +51,8 @@ export default function DashboardScreen() {
   const [dataReady, setDataReady] = useState(false);
   const [appData, setAppData] = useState<AppData>(emptyAppData());
   const [appDataReady, setAppDataReady] = useState(false);
+  const [dailySyncStatus, setDailySyncStatus] = useState<"synced" | "pending" | "offline">("pending");
+  const [appDataSyncStatus, setAppDataSyncStatus] = useState<"synced" | "pending" | "offline">("pending");
   const [tab, setTab] = useState<Tab>("today");
   const [day, setDay] = useState<DayData>(emptyDay());
   const [history, setHistory] = useState<Record<string, DayData>>({});
@@ -102,19 +104,24 @@ export default function DashboardScreen() {
         const savedAppData = await SecureStore.getItemAsync(appDataKey);
         const localAppCache = parseAppDataCache(savedAppData);
         let initialAppData = localAppCache?.data ?? emptyAppData();
+        setAppDataSyncStatus(localAppCache?.pendingSync ? "pending" : "synced");
         try {
           const cloudAppData = await getAppData(token);
           if (localAppCache?.pendingSync && localAppCache.data) {
             await saveAppData(token, localAppCache.data);
             await SecureStore.setItemAsync(appDataKey, serializeAppDataCache(localAppCache.data, false));
+            setAppDataSyncStatus("synced");
           } else if (cloudAppData.data) {
             initialAppData = normalizeAppData(cloudAppData.data);
             await SecureStore.setItemAsync(appDataKey, serializeAppDataCache(initialAppData, false));
+            setAppDataSyncStatus("synced");
           } else if (localAppCache?.data) {
             await saveAppData(token, localAppCache.data);
             await SecureStore.setItemAsync(appDataKey, serializeAppDataCache(localAppCache.data, false));
+            setAppDataSyncStatus("synced");
           }
         } catch {
+          setAppDataSyncStatus("offline");
           // A pending local snapshot remains authoritative until the server confirms the upload.
         }
         if (active) { setAppData(initialAppData); setAppDataReady(true); }
@@ -122,20 +129,25 @@ export default function DashboardScreen() {
         const saved = await SecureStore.getItemAsync(key);
         const localDayCache = parseDailyCache(saved);
         const localDay = localDayCache?.data ?? emptyDay();
+        setDailySyncStatus(localDayCache?.pendingSync ? "pending" : "synced");
         let initialDay = localDay;
         try {
           const cloud = await getDailyData(token, todayKey());
           if (localDayCache?.pendingSync && localDayCache.data) {
             await saveDailyData(token, todayKey(), localDay);
             await SecureStore.setItemAsync(key, serializeDailyCache(localDay, false));
+            setDailySyncStatus("synced");
           } else if (cloud.data) {
             initialDay = { ...emptyDay(), ...cloud.data };
             await SecureStore.setItemAsync(key, serializeDailyCache(initialDay, false));
+            setDailySyncStatus("synced");
           } else if (localDayCache?.data) {
             await saveDailyData(token, todayKey(), localDay);
             await SecureStore.setItemAsync(key, serializeDailyCache(localDay, false));
+            setDailySyncStatus("synced");
           }
         } catch {
+          setDailySyncStatus("offline");
           // Keep the device snapshot available while the API is offline.
         }
         if (active) { setDay(initialDay); setDataReady(true); }
@@ -195,7 +207,9 @@ export default function DashboardScreen() {
     if (!dataReady || !storageKey) return;
     const version = ++dailySyncVersion.current;
     const serialized = JSON.stringify(day);
+    setDailySyncStatus("pending");
     SecureStore.setItemAsync(storageKey, serializeDailyCache(day, true)).catch(() => {
+      setDailySyncStatus("offline");
       Alert.alert("Не удалось сохранить", "Проверь доступное место на устройстве и попробуй ещё раз.");
     });
     let cancelled = false;
@@ -208,9 +222,11 @@ export default function DashboardScreen() {
           const cached = parseDailyCache(await SecureStore.getItemAsync(storageKey));
           if (cached && JSON.stringify(cached.data) === serialized) {
             await SecureStore.setItemAsync(storageKey, serializeDailyCache(day, false));
+            setDailySyncStatus("synced");
           }
         }
       } catch {
+        setDailySyncStatus("offline");
         // Keep the pending snapshot for retry at the next launch or edit.
       }
     }, 500);
@@ -222,7 +238,8 @@ export default function DashboardScreen() {
     const version = ++appDataSyncVersion.current;
     const storageKey = `putpath_appdata_${profile.id}`;
     const serialized = JSON.stringify(appData);
-    SecureStore.setItemAsync(storageKey, serializeAppDataCache(appData, true)).catch(() => {});
+    setAppDataSyncStatus("pending");
+    SecureStore.setItemAsync(storageKey, serializeAppDataCache(appData, true)).catch(() => setAppDataSyncStatus("offline"));
     let cancelled = false;
     const timeout = setTimeout(async () => {
       try {
@@ -233,9 +250,11 @@ export default function DashboardScreen() {
           const cached = parseAppDataCache(await SecureStore.getItemAsync(storageKey));
           if (cached && JSON.stringify(cached.data) === serialized) {
             await SecureStore.setItemAsync(storageKey, serializeAppDataCache(appData, false));
+            setAppDataSyncStatus("synced");
           }
         }
       } catch {
+        setAppDataSyncStatus("offline");
         // Keep the pending snapshot for retry at the next launch or edit.
       }
     }, 700);
@@ -311,6 +330,13 @@ export default function DashboardScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {(dailySyncStatus !== "synced" || appDataSyncStatus !== "synced") && (
+          <Text style={styles.syncMessage}>
+            {dailySyncStatus === "offline" || appDataSyncStatus === "offline"
+              ? "Нет связи с сервером. Изменения сохранены на устройстве и ждут синхронизации."
+              : "Синхронизируем изменения…"}
+          </Text>
+        )}
         {tab === "today" && (
           <>
             <TodayHero name={firstName} goal={profile?.goal || "Добавь свою причину — она поможет не терять направление."} onProfile={() => router.push("/profile")} />
@@ -457,7 +483,9 @@ function NavItem({ icon, label, active, onPress }: { icon: string; label: string
 }
 
 const styles = StyleSheet.create({
-  loading:{flex:1,backgroundColor:C.paper,alignItems:"center",justifyContent:"center"}, page:{flex:1,backgroundColor:C.paper},
+  loading:{flex:1,backgroundColor:C.paper,alignItems:"center",justifyContent:"center"},
+  syncMessage:{color:C.muted,fontSize:10,lineHeight:15,paddingHorizontal:3},
+  page:{flex:1,backgroundColor:C.paper},
   topbar:{flexDirection:"row",alignItems:"center",gap:10,paddingHorizontal:18,paddingTop:8,paddingBottom:11,borderBottomWidth:1,borderBottomColor:"#E8E0CE"},
   logo:{color:C.pine800,fontFamily:"Georgia",fontSize:24,fontWeight:"800"}, leaf:{fontSize:21}, menuButton:{width:40,height:40,borderRadius:12,backgroundColor:C.card,borderWidth:1,borderColor:C.line,alignItems:"center",justifyContent:"center"},menuGlyph:{color:C.pine800,fontSize:23},spacer:{flex:1},
   streak:{flexDirection:"row",alignItems:"center",gap:5,paddingHorizontal:12,paddingVertical:8,borderRadius:22,backgroundColor:"#FBE8C8",borderWidth:1,borderColor:"#EBC98F"},streakText:{color:"#8A5A10",fontWeight:"800",fontSize:13},mute:{width:40,height:40,borderRadius:12,backgroundColor:C.card,borderWidth:1,borderColor:C.line,alignItems:"center",justifyContent:"center"},muteGlyph:{fontSize:18},
