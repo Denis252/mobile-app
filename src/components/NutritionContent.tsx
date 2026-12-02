@@ -151,6 +151,10 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
     setDayPlan(next);setPlanOpen(true);
   }
   function addDayPlan(){
+    if (current.meals.length + dayPlan.length > 100) {
+      Alert.alert("Лимит записей", "Нельзя добавить всё меню: в одном дне допускается не более 100 записей.");
+      return;
+    }
     const entries:DailyMeal[]=dayPlan.map(recipe=>({
       id:`${Date.now()}-${Math.random().toString(36).slice(2,7)}`,name:recipe.name,
       kcal:recipe.kcal,protein:recipe.protein,fat:recipe.fat,carbs:recipe.carbs,fiber:recipe.fiber,
@@ -222,7 +226,7 @@ export default function NutritionContent({ day, onDayChange, profileId, customFo
   function addCustomFood() {
     const vals=[customKcal,customProtein||"0",customFat||"0",customCarbs||"0"].map(parse);
     const fiber = customFiber.trim() ? parse(customFiber) : null;
-    if (!customName.trim() || vals.some(v=>!Number.isFinite(v)||v<0||v>1000) || (fiber!==null&&(!Number.isFinite(fiber)||fiber<0||fiber>1000))) {
+    if (!customName.trim() || customName.trim().length > 120 || vals.some(v=>!Number.isFinite(v)||v<0||v>1000) || (fiber!==null&&(!Number.isFinite(fiber)||fiber<0||fiber>500))) {
       Alert.alert("Проверь продукт","Укажи название и корректные значения на 100 г. Клетчатку можно оставить пустой, если данных нет."); return;
     }
     if (vals[0] > 1000 || vals.slice(1).some(value => value > 500)) {
