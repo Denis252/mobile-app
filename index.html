@@ -2479,6 +2479,22 @@ function chartSVG(series){
   </svg><div class="ctip" id="ctip"></div>`;
 }
 function pageProgress(){
+  if(Number(state.profile.age)<18){
+    const p=state.profile,st=state.steps[todayStr()]||0;
+    return `<div class="pagehead"><h1>Прогресс</h1><span class="sub">движение и полезные привычки</span></div>
+      <div class="card" role="note" style="border-color:var(--amber-500)"><b>Графики веса и фото прогресса отключены</b><p class="sm mut" style="margin-top:5px">Для пользователей младше 18 лет приложение не отслеживает снижение веса и не предлагает сравнение фото тела. Здесь можно отмечать движение и личные достижения без оценки веса и калорий.</p></div>
+      <div class="card reveal" style="margin-top:14px"><h3>👟 Шагомер</h3>
+        <div style="font-size:32px;font-weight:800;color:var(--pine-800);margin:8px 0 2px" id="pedCount">${fmt(st)} <span style="font-size:13px;color:var(--ink-soft)">шагов</span></div>
+        <div class="mbar" style="margin-bottom:8px"><i style="width:${clamp(st/Math.max(1,p.stepGoal)*100,0,100)}%;background:linear-gradient(90deg,var(--leaf-400),var(--amber-500))"></i></div>
+        <p class="sm mut">Ориентир активности: ${fmt(p.stepGoal)} шагов. Энергозатраты приложение не оценивает.</p>
+        <div class="row wrap" style="margin-top:10px">${pedActive?'<button class="btn btn-d btn-sm" data-action="ped-stop">⏸ Остановить</button>':'<button class="btn btn-p btn-sm" data-action="ped-start">▶ Включить шагомер</button>'}</div>
+        <form data-form="ped-manual" class="row" style="margin-top:10px"><input class="inp" name="steps" aria-label="Количество шагов вручную" inputmode="numeric" placeholder="Шаги вручную, напр. 3000" style="flex:1"><button class="btn btn-g btn-sm" type="submit">＋</button></form>
+      </div>
+      <div class="card" style="margin-top:14px"><h3>🏆 Не только цифры</h3><p class="sm mut" style="margin-top:4px">Записывай небольшие победы, не связанные с весом.</p>
+        <form data-form="note" class="row" style="margin-top:10px"><input class="inp" name="text" aria-label="Описание личной победы" placeholder="Например, прогулка после работы…" style="flex:1" maxlength="160"><button class="btn btn-p btn-sm" type="submit">Сохранить</button></form>
+        <div style="margin-top:8px">${state.notes.length?[...state.notes].reverse().map(n=>`<div class="noteitem"><span class="ni2">🌟</span><div><div class="nt">${esc(n.text)}</div><div class="nd">${dNice(n.d)}</div></div><button data-action="note-del" data-id="${esc(n.id)}" aria-label="Удалить заметку">✕</button></div>`).join(''):'<p class="sm mut" style="padding:10px 4px">Пока пусто.</p>'}</div>
+      </div>${achievementsHTML()}`;
+  }
   const p=state.profile,cur=latestWeight(),series=weightSeries(state.prefs.chartRange);
   const all=[...state.weights].sort((a,b)=>a.d<b.d?-1:1);
   const weekAgo=addDays(todayStr(),-7);
@@ -2509,7 +2525,7 @@ function pageProgress(){
     <h3>👟 Шагомер ${pedActive?'<span class="pedlive" style="margin-left:auto"><i></i>считает</span>':'<span class="r">не активен</span>'}</h3>
     <div style="font-size:32px;font-weight:800;color:var(--pine-800);margin:8px 0 2px" id="pedCount">${fmt(st)} <span style="font-size:13px;color:var(--ink-soft)">шагов</span></div>
     <div class="mbar" style="margin-bottom:8px"><i style="width:${clamp(st/p.stepGoal*100,0,100)}%;background:linear-gradient(90deg,var(--leaf-400),var(--amber-500))"></i></div>
-    <p class="sm mut">Цель ${fmt(p.stepGoal)} · ≈ ${fmt(st*.04)} ккал сожжено прогулкой</p>
+    <p class="sm mut">Ориентир активности: ${fmt(p.stepGoal)} шагов. Энергозатраты зависят от индивидуальных особенностей и здесь не оцениваются.</p>
     <div class="row wrap" style="margin-top:10px">
       ${pedActive?'<button class="btn btn-d btn-sm" data-action="ped-stop">⏸ Остановить</button>':'<button class="btn btn-p btn-sm" data-action="ped-start">▶ Включить шагомер</button>'}
     </div>
@@ -3460,6 +3476,7 @@ function applyPlan(){
 
 /* ================= other modals ================= */
 function openWeight(){
+  if(Number(state.profile.age)<18){toast("ℹ️","Запись и отслеживание веса отключены для пользователей младше 18 лет.");return}
   const cur=latestWeight();
   openModal("⚖️ Записать вес",`
   <p class="sm mut">Утром, натощак, после туалета — так цифры честнее.</p>
@@ -3706,10 +3723,12 @@ function openRecipes(){
 }
 
 function openPhoto(id){
+  if(Number(state.profile.age)<18){toast("ℹ️","Фото прогресса отключены для этого профиля.");return}
   const ph=state.photos.find(x=>x.id===id);if(!ph)return;
   openModal("📸 "+dNice(ph.d),`<div class="lightbox"><img src="${ph.img}" alt="Фото прогресса">${ph.kg?`<p class="sm b mut" style="text-align:center;margin-top:8px">${fmt1(ph.kg)} кг в этот день</p>`:""}<div class="sheet-foot"><button class="btn btn-d" data-action="photo-del" data-id="${esc(ph.id)}">🗑 Удалить</button>${state.photos.length>=2?'<button class="btn btn-g" data-action="cmp-open">🔀 Сравнить</button>':""}</div></div>`,"");
 }
 function openCompare(){
+  if(Number(state.profile.age)<18){toast("ℹ️","Сравнение фото отключено для этого профиля.");return}
   const ph=state.photos;if(ph.length<2)return;
   ui.cmp={a:ph[0].id,b:ph[ph.length-1].id,p:50};
   openModal("🔀 До / после",cmpHTML(),"md");
@@ -3849,7 +3868,7 @@ habit:el=>{
   if(log.length===state.habits.defs.length&&i<0){burst($("#hero"));toast("🎉","Все привычки дня закрыты! День в серии 🔥")}
 },
 "water-minus":()=>{const T=todayStr();state.water[T]=Math.max(0,(state.water[T]||0)-250);save();updateWaterCard();fx("tap")},
-"water-plus":()=>{const T=todayStr();state.water[T]=(state.water[T]||0)+250;save();updateWaterCard();fx("water");const tg=targets();if(state.water[T]>=tg.water&&state.water[T]-250<tg.water){burst($(".watercard"));toast("💧","Норма воды закрыта!")}},
+"water-plus":()=>{const T=todayStr();state.water[T]=(state.water[T]||0)+250;save();updateWaterCard();fx("water");const tg=targets();if(!tg.restricted&&state.water[T]>=tg.water&&state.water[T]-250<tg.water){burst($(".watercard"));toast("💧","Норма воды закрыта!")}},
 "water-chip":el=>{const T=todayStr();state.water[T]=(state.water[T]||0)+num(el.dataset.ml);save();updateWaterCard();fx("water")},
 "add-open":el=>{if(ui.tab!=="nutrition")ui.diaryDate=todayStr();openAdd(el.dataset.meal)},
 "ai-open":()=>{closeModal();openAI()},
@@ -3857,17 +3876,17 @@ habit:el=>{
 "w-":()=>{ui.wTmp=Math.max(30,Math.round((ui.wTmp-.1)*10)/10);$("#wVal").textContent=fmt1(ui.wTmp);$("#wInput").value=ui.wTmp;fx("tap")},
 "w+":()=>{ui.wTmp=Math.min(300,Math.round((ui.wTmp+.1)*10)/10);$("#wVal").textContent=fmt1(ui.wTmp);$("#wInput").value=ui.wTmp;fx("tap")},
 share:async()=>{
-  const p=state.profile,cur=latestWeight();
-  const txt=`Мой путь 🌿: −${fmt1(Math.max(0,p.startWeight-cur))} кг за ${diffDays(p.createdAt,todayStr())+1} дней (${fmt1(p.startWeight)} → ${fmt1(cur)}). Цель ${fmt1(p.goalWeight)} кг. Серия 🔥${streakCalc()} дней.`;
+  const p=state.profile;
+  const txt=Number(p.age)<18?`Мой путь 🌿: отмечаю движение и полезные привычки. Серия 🔥${streakCalc()} дней.`:`Мой путь 🌿: −${fmt1(Math.max(0,p.startWeight-latestWeight()))} кг за ${diffDays(p.createdAt,todayStr())+1} дней (${fmt1(p.startWeight)} → ${fmt1(latestWeight())}). Цель ${fmt1(p.goalWeight)} кг. Серия 🔥${streakCalc()} дней.`;
   if(navigator.share){try{await navigator.share({text:txt});return}catch(e){}}
   if(await copyText(txt))toast("📤","Итог скопирован — вставь в сообщение");else toast("⚠️","Не удалось скопировать");
 },
 range:el=>{state.prefs.chartRange=el.dataset.r;save();render()},
 "ped-start":()=>pedStart(),"ped-stop":()=>pedStop(),
-"photo-pick":()=>{if(state.photos.length>=12){toast("⚠️","Максимум 12 фото — удали старые");return}$("#photoFile").click()},
-"photo-open":el=>openPhoto(el.dataset.id),
+"photo-pick":()=>{if(Number(state.profile.age)<18){toast("ℹ️","Добавление фото прогресса отключено для этого профиля.");return}if(state.photos.length>=12){toast("⚠️","Максимум 12 фото — удали старые");return}$("#photoFile").click()},
+"photo-open":el=>{if(Number(state.profile.age)>=18)openPhoto(el.dataset.id);},
 "photo-del":el=>{const id=el.dataset.id;const snap=[...state.photos];state.photos=state.photos.filter(p=>p.id!==id);save();closeModal();render();fx("del");toast("🗑","Фото удалено",()=>{state.photos=snap;save();render()})},
-"cmp-open":()=>{closeModal();openCompare()},
+"cmp-open":()=>{if(Number(state.profile.age)>=18){closeModal();openCompare()}},
 "note-del":el=>{const snap=[...state.notes];state.notes=state.notes.filter(n=>n.id!==el.dataset.id);save();render();fx("del");toast("🗑","Заметка удалена",()=>{state.notes=snap;save();render()})},
 "ep-open":()=>openEpisode(),
 "ep-trig":el=>{ui.epTrig=el.dataset.t;setPressedState(el.closest(".eppills"),"[data-action=ep-trig]",b=>b.dataset.t===ui.epTrig)},
@@ -4158,6 +4177,7 @@ document.addEventListener("submit",e=>{
   }
   if(kind==="reason"){state.profile.reason=(fd.get("reason")||"").toString().trim();save();closeModal();render();toast("💚","Причина сохранена — она на главном");return}
   if(kind==="weight"){
+    if(Number(state.profile.age)<18){closeModal();toast("ℹ️","Запись веса отключена для этого профиля.");return}
     const kg=Math.round(num(fd.get("kg"))*10)/10;const d=fd.get("d")||todayStr();
     if(kg<30||kg>300||d>todayStr()){toast("⚠️","Проверь вес и дату");return}
     const snap=[...state.weights];
