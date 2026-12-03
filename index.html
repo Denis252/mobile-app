@@ -1519,7 +1519,10 @@ function applyAppearance(){
   root.style.setProperty("--ui-accent",accent);
   root.style.setProperty("--ui-accent-strong",darkenColor(accent,.28));
   root.style.setProperty("--ui-accent-soft",`rgba(${colorRgb(accent).r},${colorRgb(accent).g},${colorRgb(accent).b},.16)`);
-  root.style.setProperty("--ui-accent-contrast",colorLuminance(accent)>.48?"#102018":"#FFFFFF");
+  const accentLuminance=colorLuminance(accent),darkTextLuminance=colorLuminance("#102018");
+  const contrastRatio=(a,b)=>(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+  const whiteContrast=contrastRatio(accentLuminance,1),darkContrast=contrastRatio(accentLuminance,darkTextLuminance);
+  root.style.setProperty("--ui-accent-contrast",darkContrast>=whiteContrast?"#102018":"#FFFFFF");
   root.style.colorScheme=["midnight","ocean","violet","sunset"].includes(theme)?"dark":"light";
   const meta=document.querySelector('meta[name="theme-color"]');
   if(meta){const t=THEME_OPTIONS.find(x=>x.id===theme);meta.content=t?t.bg:"#F3EDE2"}
@@ -1597,14 +1600,19 @@ function calcTargets(p){
   const w=latestWeight(p._w)||p.startWeight;
   const bmr=p.sex==="m"?10*w+6.25*p.height-5*p.age+5:10*w+6.25*p.height-5*p.age-161;
   const tdee=bmr*p.activity;
-  const def={slow:275,mid:550,fast:825}[p.pace]||550;
-  let kcal=Math.round((tdee-def)/10)*10;
-  kcal=Math.max(kcal,p.sex==="m"?1500:1200);
-  if(p.kcalOverride)kcal=clamp(Math.round(p.kcalOverride),p.sex==="m"?1500:1200,5000);
-  const protein=Math.round(p.protPerKg*(p.goalWeight*.6+w*.4));
+  const isWeightLossGoal=Number(p.goalWeight)<w;
+  const requestedDeficit={slow:275,mid:550,fast:825}[p.pace]||550;
+  const deficit=isWeightLossGoal?requestedDeficit:0;
+  let kcal=Math.round((tdee-deficit)/10)*10;
+  const calorieFloor=p.sex==="m"?1500:1200;
+  kcal=Math.max(kcal,calorieFloor);
+  if(p.kcalOverride)kcal=clamp(Math.round(p.kcalOverride),calorieFloor,5000);
+  const desiredProtein=Math.round(p.protPerKg*(p.goalWeight*.6+w*.4));
   const fat=Math.round(kcal*p.fatPct/100/9);
-  const carbs=Math.max(0,Math.round((kcal-protein*4-fat*9)/4));
-  return{kcal,protein,fat,carbs,fiber:p.fiber,water:p.water,tdee:Math.round(tdee)};
+  const proteinRoom=Math.max(0,kcal-fat*9);
+  const protein=Math.min(desiredProtein,Math.floor(proteinRoom/4));
+  const carbs=Math.max(0,Math.floor((kcal-protein*4-fat*9)/4));
+  return{kcal,protein,fat,carbs,fiber:p.fiber,water:p.water,tdee:Math.round(tdee),isWeightLossGoal,proteinAdjusted:protein<desiredProtein};
 }
 function targets(){return calcTargets({...state.profile,_w:state.weights})}
 // Floating-point values such as 696.4999999999999 represent exact half-kcal
@@ -1636,8 +1644,13 @@ function nutritionInsightsHTML(){
     const low=(v,t)=>v<t*.8,high=(v,t)=>v>t*1.2;
     if(low(protein,tg.protein))items.push({tone:'warn',title:'Белка в среднем маловато',detail:`Около ${fmt(protein)} г/день при ориентире ${fmt(tg.protein)} г. Добавляй источник белка в основные приёмы пищи: яйца, творог, греческий йогурт, рыбу, птицу или бобовые.`});
     else if(high(protein,tg.protein))items.push({tone:'good',title:'Белка достаточно',detail:`В среднем ${fmt(protein)} г/день — выше ориентира ${fmt(tg.protein)} г. Специально увеличивать порции белка не требуется.`});
-    if(low(fiber,tg.fiber))items.push({tone:'warn',title:'Похоже, не добирается клетчатка',detail:`В среднем ${fmt(fiber)} г/день при цели ${fmt(tg.fiber)} г. Постепенно добавляй овощи, ягоды, фрукты, овсянку, цельнозерновые продукты и бобовые.`});
-    else if(high(fiber,tg.fiber))items.push({tone:'good',title:'Клетчатка на хорошем уровне',detail:`В среднем ${fmt(fiber)} г/день при ориентире ${fmt(tg.fiber)} г. Поддерживай разнообразие продуктов.`});
+    const unknownFiberEntries=logged.reduce((sum,d)=>sum+dayTotals(d).fibUnknown,0);
+    if(!unknownFiberEntries){
+      if(low(fiber,tg.fiber))items.push({tone:'warn',title:'Похоже, не добирается клетчатка',detail:`В среднем ${fmt(fiber)} г/день при цели ${fmt(tg.fiber)} г. Постепенно добавляй овощи, ягоды, фрукты, овсянку, цельнозерновые продукты и бобовые.`});
+      else if(high(fiber,tg.fiber))items.push({tone:'good',title:'Клетчатка на хорошем уровне',detail:`В среднем ${fmt(fiber)} г/день при ориентире ${fmt(tg.fiber)} г. Поддерживай разнообразие продуктов.`});
+    }else{
+      items.push({tone:'info',title:'Клетчатка рассчитана не полностью',detail:`В ${unknownFiberEntries} записях не указано содержание клетчатки. Не оцениваем общий уровень, чтобы не приравнивать неизвестные значения к нулю.`});
+    }
     if(low(fat,tg.fat))items.push({tone:'info',title:'Жиров может быть недостаточно',detail:`В среднем ${fmt(fat)} г/день при ориентире ${fmt(tg.fat)} г. Проверь, есть ли в рационе рыба, орехи, семена и растительные масла.`});
     else if(high(fat,tg.fat))items.push({tone:'info',title:'Жиров больше ориентира',detail:`В среднем ${fmt(fat)} г/день при ориентире ${fmt(tg.fat)} г. Это не обязательно проблема: проверь размеры порций масла, орехов, сыра и жирных соусов.`});
     if(low(carbs,tg.carbs))items.push({tone:'info',title:'Углеводов меньше расчётного ориентира',detail:`В среднем ${fmt(carbs)} г/день при ориентире ${fmt(tg.carbs)} г. Если чувствуешь нехватку энергии, добавь крупы, картофель, фрукты или цельнозерновой хлеб.`});
@@ -2027,7 +2040,7 @@ function srcBadge(e){if(e.source==="ai")return'<span class="tag tag-ai">✨ Пл
 function mealSelect(sel,id){return`<select class="inp" id="${id}" aria-label="Приём пищи">${MEAL_KEYS.map(k=>`<option value="${k}" ${k===sel?"selected":""}>${MEALS[k].icon} ${MEALS[k].label}</option>`).join("")}</select>`}
 
 /* ================= AI plan engine ================= */
-function okPrefs(f,p){if(p.veg&&(f.tags.includes("meat")||f.tags.includes("fish")))return false;if(p.noFish&&f.tags.includes("fish"))return false;if(p.noDairy&&f.tags.includes("dairy"))return false;return true}
+function okPrefs(f,p){if(p.veg&&f.tags.includes("meat"))return false;if(p.noFish&&f.tags.includes("fish"))return false;if(p.noDairy&&f.tags.includes("dairy"))return false;return true}
 function pool(slot,meal,p){return DB.filter(f=>f.slot===slot&&okPrefs(f,p)&&(!meal||f.meals.includes(meal)))}
 function poolAny(slots,meal,p){const a=DB.filter(f=>slots.includes(f.slot)&&okPrefs(f,p)&&(!meal||f.meals.includes(meal)));return a}
 function chooseMain(arr,r,hp){if(!arr.length)return null;if(hp){const s=[...arr].sort((a,b)=>b.p-a.p);return s[Math.floor(r()*Math.min(3,s.length))]}return pick(arr,r)}
@@ -3313,7 +3326,7 @@ function detailInner(){
   <input type="range" min="${f.min}" max="${f.max}" step="${step}" value="${grams}" data-input="portion-range" aria-label="Порция ползунком" aria-valuetext="${esc(gramsLabel(f,grams))}">
   <div class="row wrap portion-presets">${presets.map(p=>`<button class="chip ${Math.abs(p.g-grams)<1?"on":""}" type="button" aria-pressed="${Math.abs(p.g-grams)<1}" data-action="portion-chip" data-g="${p.g}">${p.l}</button>`).join("")}</div>
   <div class="livecalc" id="liveCalc">
-    <div class="livecalc-kcal"><div class="lk"><span id="dKcalValue">${k}</span> <small>ккал</small></div><div class="xs" id="dKcalPercent" style="color:#9DB4A6;font-weight:700;margin-top:2px">${Math.round(k/targets().kcal*100)}% дневной нормы</div></div>
+    <div class="livecalc-kcal"><div class="lk"><span id="dKcalValue" aria-live="polite" aria-atomic="true">${k}</span> <small>ккал</small></div><div class="xs" id="dKcalPercent" style="color:#9DB4A6;font-weight:700;margin-top:2px">${Math.round(k/targets().kcal*100)}% дневной нормы</div></div>
     <div class="lm"><span><i class="dot" style="background:var(--prot)"></i>Б <b id="dProteinValue">${fmt1(f.p*r)}</b></span><span><i class="dot" style="background:var(--fat)"></i>Ж <b id="dFatValue">${fmt1(f.f*r)}</b></span><span><i class="dot" style="background:var(--carb)"></i>У <b id="dCarbsValue">${fmt1(f.c*r)}</b></span><span><i class="dot" style="background:var(--fib)"></i>Кл <b id="dFiberValue">${f.fib==null?"—":fmt1(f.fib*r)}</b></span></div>
   </div>
   <div class="formgrid">
@@ -3370,6 +3383,7 @@ function aiHTML(){
     <div class="plan-kcalrow"><input type="range" min="${state.profile.sex==="m"?1500:1200}" max="3000" step="25" value="${Math.max(state.profile.sex==="m"?1500:1200,P.target)}" data-input="plan-kcal" aria-label="Калорийность плана" style="flex:1"><div class="kv" id="planKcalV">${fmt(P.target)}<small>ккал · норма ${fmt(tg.kcal)}</small></div></div>
     <div class="row wrap"><span class="sm b mut">Приёмов пищи:</span><div class="seg" id="planMealsToggle">${[3,4,5].map(n=>`<button type="button" aria-pressed="${P.count===n}" class="${P.count===n?"on":""}" data-action="plan-meals" data-n="${n}">${n}</button>`).join("")}</div></div>
     <div class="prefrow" id="planPrefToggle">${prefs.map(([k,l])=>`<button type="button" class="chip ${P.prefs[k]?"on":""}" aria-pressed="${!!P.prefs[k]}" data-action="plan-pref" data-p="${k}">${l}</button>`).join("")}</div>
+    <p class="xs mut" role="note" style="margin:7px 2px 10px;line-height:1.45">Автоподбор учитывает только эти общие предпочтения, но не проверяет аллергены, следы аллергенов, целиакию или медицинские ограничения. При аллергии всегда проверяй состав и упаковку вручную.</p>
     <div id="planModeExtra">${P.mode==="full"?`<div class="row"><label class="switch"><input type="checkbox" data-change="plan-replace" ${P.replace?"checked":""}><i></i></label><span class="sm b">Заменить уже записанные приёмы пищи</span></div>`:`<p class="xs mut" style="font-weight:700">План-конструктор заполнит только пустые приёмы, учитывая уже съеденное — итог дня сойдётся с нормой.</p>`}</div>
   </div>
   <div id="planBody" class="plan-body"><div class="thinking"><span class="spin">✨</span><div class="tl" style="animation-delay:.1s">Считаю твою норму и остаток дня…</div><div class="tl" style="animation-delay:.55s">Подбираю блюда под предпочтения…</div><div class="tl" style="animation-delay:1s">Взвешиваю порции и балансирую БЖУ…</div></div></div>`;
@@ -3519,12 +3533,12 @@ function readSettingsForm(){
   };
   p.name=String(fd.get("name")??p.name).trim();p.avatar=fd.get("avatar")||p.avatar;
   p.sex=fd.get("sex");p.age=clamp(readNumber("age",p.age),14,90);p.height=clamp(readNumber("height",p.height),120,230);
-  p.startWeight=clamp(readNumber("startWeight",p.startWeight),30,300);p.goalWeight=clamp(readNumber("goalWeight",p.goalWeight),30,200);
+  p.startWeight=clamp(readNumber("startWeight",p.startWeight),30,300);p.goalWeight=clamp(readNumber("goalWeight",p.goalWeight),30,300);
   p.activity=readNumber("activity",1.375);p.pace=fd.get("pace")||"mid";
   p.fiber=clamp(readNumber("fiber",p.fiber),10,60);p.water=clamp(readNumber("water",p.water),1000,5000);p.stepGoal=clamp(readNumber("stepGoal",p.stepGoal),2000,30000);
   p.protPerKg=clamp(readNumber("protPerKg",p.protPerKg),1,2.2);p.fatPct=clamp(readNumber("fatPct",p.fatPct),20,40);
   p.reason=String(fd.get("reason")??"");
-  p.kcalOverride=fd.get("override")?clamp(readNumber("kcalOverride",targets().kcal),1000,5000):0;
+  p.kcalOverride=fd.get("override")?clamp(readNumber("kcalOverride",targets().kcal),p.sex==="m"?1500:1200,5000):0;
   return p;
 }
 function validateSettingsForm(){
@@ -3533,7 +3547,7 @@ function validateSettingsForm(){
   if(!String(fd.get("name")||"").trim())errors.push("Имя профиля");
   const ranges=[
     ["age","Возраст",14,90],["height","Рост",120,230],
-    ["startWeight","Стартовый вес",30,300],["goalWeight","Целевой вес",30,200],
+    ["startWeight","Стартовый вес",30,300],["goalWeight","Целевой вес",30,300],
     ["fiber","Клетчатка",10,60],["water","Вода",1000,5000],
     ["stepGoal","Цель шагов",2000,30000]
   ];
@@ -3544,7 +3558,8 @@ function validateSettingsForm(){
   if(![1.2,1.375,1.55,1.725].includes(num(fd.get("activity"))))errors.push("Уровень активности");
   if(!["f","m"].includes(fd.get("sex")))errors.push("Пол для расчёта");
   if(!["slow","mid","fast"].includes(fd.get("pace")))errors.push("Темп снижения");
-  if(fd.get("override")&&(!isNumericInput(fd.get("kcalOverride"))||num(fd.get("kcalOverride"))<1000||num(fd.get("kcalOverride"))>5000))errors.push("Своя норма калорий: 1000–5000");
+  const minOverride=fd.get("sex")==="m"?1500:1200;
+  if(fd.get("override")&&(!isNumericInput(fd.get("kcalOverride"))||num(fd.get("kcalOverride"))<minOverride||num(fd.get("kcalOverride"))>5000))errors.push(`Своя норма калорий: ${minOverride}–5000`);
   const err=$("#setErr");
   if(errors.length){
     if(err){err.textContent="Проверь поля: "+errors.join("; ");err.classList.add("show")}
@@ -3553,7 +3568,7 @@ function validateSettingsForm(){
   if(err){err.textContent="";err.classList.remove("show")}
   return true;
 }
-function calcPreviewHTML(tg){return`<div class="xs b mut" style="text-transform:uppercase;letter-spacing:.5px">Твоя расчётная норма (Миффлин–Сан Жеор)</div><div class="cpk">${fmt(tg.kcal)} ккал/день</div><div class="cpm"><span><i class="dot" style="background:var(--prot)"></i>Б ${tg.protein} г</span><span><i class="dot" style="background:var(--fat)"></i>Ж ${tg.fat} г</span><span><i class="dot" style="background:var(--carb)"></i>У ${tg.carbs} г</span><span>поддержка ≈ ${fmt(tg.tdee)}</span></div>`}
+function calcPreviewHTML(tg){return`<div class="xs b mut" style="text-transform:uppercase;letter-spacing:.5px">Твоя расчётная норма (Миффлин–Сан Жеор)</div><div class="cpk">${fmt(tg.kcal)} ккал/день</div><div class="cpm"><span><i class="dot" style="background:var(--prot)"></i>Б ${tg.protein} г</span><span><i class="dot" style="background:var(--fat)"></i>Ж ${tg.fat} г</span><span><i class="dot" style="background:var(--carb)"></i>У ${tg.carbs} г</span><span>поддержка ≈ ${fmt(tg.tdee)}</span></div><p class="xs mut" style="margin-top:7px" role="status">${tg.isWeightLossGoal?"Дефицит включён, пока текущий вес выше цели.":"Цель не ниже текущего веса: показан ориентир без дефицита."}</p>${tg.proteinAdjusted?'<p class="xs mut" style="margin-top:5px" role="status">Цель белка ограничена расчётом, чтобы сумма калорий из БЖУ не превышала выбранную калорийность.</p>':""}`}
 function settingsLive(){
   const p=readSettingsForm();if(!p)return;
   p._w=state.weights;const tg=calcTargets(p);
