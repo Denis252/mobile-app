@@ -1,0 +1,36 @@
+name: Mobile app checks
+
+on:
+  push:
+    branches: [mobile-foundation]
+  pull_request:
+    branches: [mobile-foundation]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install mobile dependencies
+        run: npm install
+      - name: Install backend dependencies
+        run: npm --prefix backend install
+      - name: Validate bundled food and recipe data
+        run: npm run validate:data
+      - name: Mobile TypeScript check
+        run: npm run typecheck
+      - name: Backend TypeScript check
+        run: npm run typecheck:backend
+      - name: Backend unit tests
+        run: npm --prefix backend test
+      - name: Expo diagnostics
+        run: npx expo-doctor
+      - name: Android bundle export
+        run: npx expo export --platform android
