@@ -3512,6 +3512,14 @@ function epHTML(){
 }
 function settingsHTML(){
   const p=state.profile,tg=targets();
+  if(Number(p.age)<18)return `<form data-form="settings">
+    <div class="card" role="note" style="margin-bottom:12px;border-color:var(--amber-500)"><b>Профиль с ограничениями для пользователей младше 18 лет</b><p class="sm mut" style="margin-top:5px">Возрастные и весовые параметры, калорийные цели и БЖУ здесь недоступны. Можно изменить имя, аватар и личные привычки.</p></div>
+    <div class="field"><label class="f">Имя</label><input class="inp" name="name" aria-label="Имя профиля" value="${esc(p.name)}" required maxlength="30"></div>
+    <div class="field"><label class="f">Аватар</label><select class="inp" name="avatar" aria-label="Аватар профиля">${["🌿","🦊","🐢","🦋","🌸","🔥","🧘‍♀️","🏔","🌻","🐬"].map(a=>`<option value="${a}" ${p.avatar===a?"selected":""}>${a}</option>`).join("")}</select></div>
+    <div class="field"><label class="f">Ориентир шагов</label><input class="inp" name="stepGoal" type="number" min="2000" max="30000" step="500" aria-label="Ориентир шагов в день" value="${p.stepGoal}"></div>
+    <div class="field"><label class="f">Твоя причина и мотивация</label><textarea class="inp" name="reason" maxlength="200" aria-label="Причина и мотивация">${esc(p.reason)}</textarea></div>
+    <div class="sheet-foot"><button class="btn btn-p" type="submit">💾 Сохранить настройки</button></div>
+  </form>`;
   return`<form data-form="settings">
   <div class="formgrid">
     <div class="field"><label class="f">Имя</label><input class="inp" name="name" aria-label="Имя профиля" value="${esc(p.name)}" required maxlength="30" data-input="set-live"></div>
@@ -3546,6 +3554,11 @@ function readSettingsForm(){
     const raw=fd.get(name);
     return raw!==null&&String(raw).trim()!==""&&isNumericInput(raw)?num(raw):fallback;
   };
+  if(Number(state.profile.age)<18){
+    p.name=String(fd.get("name")??p.name).trim();p.avatar=fd.get("avatar")||p.avatar;
+    p.stepGoal=clamp(readNumber("stepGoal",p.stepGoal),2000,30000);p.reason=String(fd.get("reason")??p.reason);
+    return p;
+  }
   p.name=String(fd.get("name")??p.name).trim();p.avatar=fd.get("avatar")||p.avatar;
   p.sex=fd.get("sex");p.age=clamp(readNumber("age",p.age),14,90);p.height=clamp(readNumber("height",p.height),120,230);
   p.startWeight=clamp(readNumber("startWeight",p.startWeight),30,300);p.goalWeight=clamp(readNumber("goalWeight",p.goalWeight),30,200);
@@ -3559,6 +3572,12 @@ function readSettingsForm(){
 function validateSettingsForm(){
   const f=document.querySelector('[data-form=settings]');if(!f)return false;
   const fd=new FormData(f),errors=[];
+  if(Number(state.profile.age)<18){
+    if(!String(fd.get("name")||"").trim())errors.push("Имя профиля");
+    const stepRaw=fd.get("stepGoal");if(!isNumericInput(stepRaw)||num(stepRaw)<2000||num(stepRaw)>30000)errors.push("Ориентир шагов: 2000–30000");
+    const err=$("#setErr");if(errors.length){if(err){err.textContent="Проверь поля: "+errors.join("; ");err.classList.add("show")}return false}
+    if(err){err.textContent="";err.classList.remove("show")}return true;
+  }
   if(!String(fd.get("name")||"").trim())errors.push("Имя профиля");
   const ranges=[
     ["age","Возраст",18,90],["height","Рост",120,230],
@@ -4204,10 +4223,10 @@ document.addEventListener("submit",e=>{
   if(kind==="settings"){
     if(!validateSettingsForm())return;
     const p=readSettingsForm();if(!p)return;
-    if(p.goalWeight>=latestWeight()+5){const er=$("#setErr");er.textContent="Цель сильно выше текущего веса — это приложение для снижения. Проверь цель.";er.classList.add("show");return}
+    if(Number(p.age)>=18&&p.goalWeight>=latestWeight()+5){const er=$("#setErr");er.textContent="Цель сильно выше текущего веса — это приложение для снижения. Проверь цель.";er.classList.add("show");return}
     const created=state.profile.createdAt;p.createdAt=created;delete p._w;
     state.profile=p;state.meta.demo=false;save();closeModal();render();fx("plan");
-    toast("⚙️",`Настройки сохранены · новая норма ${fmt(targets().kcal)} ккал`);return;
+    toast("⚙️",Number(p.age)<18?"Настройки сохранены":`Настройки сохранены · новая норма ${fmt(targets().kcal)} ккал`);return;
   }
   if(kind==="life-goal"){
     const id=(fd.get("id")||"").toString();
