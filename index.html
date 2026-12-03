@@ -1594,6 +1594,9 @@ try{if("scrollRestoration" in history)history.scrollRestoration="manual"}catch(e
 
 function latestWeight(arr){const ws=arr||state.weights;return ws&&ws.length?ws[ws.length-1].kg:state.profile.startWeight}
 function calcTargets(p){
+  // Mifflin–St Jeor and the calorie-deficit model in this app are adult estimates.
+  // Keep food logging available for minors, but do not produce weight-loss targets.
+  if(Number(p.age)<18)return{kcal:0,protein:0,fat:0,carbs:0,fiber:0,water:0,tdee:0,restricted:true};
   const w=latestWeight(p._w)||p.startWeight;
   const bmr=p.sex==="m"?10*w+6.25*p.height-5*p.age+5:10*w+6.25*p.height-5*p.age-161;
   const tdee=bmr*p.activity;
@@ -1625,8 +1628,10 @@ function dayTotals(d){
 }
 function fiberDataNote(t){return t&&t.fibUnknown?`<p class="xs mut" style="margin-top:5px">Клетчатка указана не для всех записей: для ${t.fibUnknown} из ${t.items} продуктов данных в источнике нет. Показан частичный итог.</p>`:""}
 function nutritionInsightsHTML(){
+  const tg=targets();
+  if(tg.restricted)return '<section class="card reveal" style="margin:14px 0"><h3>🧭 Подсказки по питанию</h3><p class="sm mut" style="margin-top:8px">Персональные калорийные и нутриционные цели для этого профиля не рассчитываются. Не используй приложение для ограничения питания; обсуди вопросы питания и роста с педиатром или квалифицированным диетологом.</p></section>';
   const end=todayStr(),days=Array.from({length:7},(_,i)=>addDays(end,i-6));
-  const logged=days.filter(d=>dayEntries(d).length>0),tg=targets();
+  const logged=days.filter(d=>dayEntries(d).length>0);
   const avg=key=>logged.length?logged.reduce((sum,d)=>sum+dayTotals(d)[key],0)/logged.length:0;
   const waterDays=days.filter(d=>Object.prototype.hasOwnProperty.call(state.water||{},d));
   const waterAvg=waterDays.length?waterDays.reduce((sum,d)=>sum+Math.max(0,num(state.water[d])),0)/waterDays.length:0;
@@ -1963,9 +1968,9 @@ function buildNav(){
 function updateChrome(){
   $$("#snav button, #bottomnav button").forEach(b=>{const active=b.dataset.tab===navKey(ui.tab);b.classList.toggle("on",active);b.setAttribute("aria-current",active?"page":"false")});
   const st=streakCalc();$("#sideStreak").textContent=st;$("#topStreak").textContent=st;
-  const tg=targets(),tot=dayTotals(todayStr());const rem=tg.kcal-tot.kcal;
-  $("#sideKcal").innerHTML=rem>=0?fmt(rem)+' <span style="font-size:12px;color:#9DB4A6">ккал</span>':'<span style="color:#FF9B9F">+'+fmt(-rem)+"</span>";
-  $("#sideBar").style.width=clamp(tot.kcal/tg.kcal*100,0,100)+"%";
+  const tg=targets(),tot=dayTotals(todayStr());const rem=tg.restricted?0:tg.kcal-tot.kcal;
+  $("#sideKcal").innerHTML=tg.restricted?'цель отключена':rem>=0?fmt(rem)+' <span style="font-size:12px;color:#9DB4A6">ккал</span>':'<span style="color:#FF9B9F">+'+fmt(-rem)+"</span>";
+  $("#sideBar").style.width=(tg.restricted?0:clamp(tot.kcal/tg.kcal*100,0,100))+"%";
   $("#sideBar").style.background=rem<0?"var(--berry-500)":"linear-gradient(90deg,var(--leaf-400),var(--amber-500))";
   const on=state.prefs.sound;
   [["#muteBtn"],["#muteBtn2"]].forEach(([s])=>{const b=$(s);b.textContent=on?"🔊":"🔇";b.setAttribute("aria-pressed",on)});
@@ -1973,10 +1978,12 @@ function updateChrome(){
 
 /* ================= shared components ================= */
 function macroBar(label,val,target,color){
+  if(!Number.isFinite(target)||target<=0)return '<div class="macro"><div class="mt"><span><i class="dot" style="background:'+color+'"></i>'+esc(label)+'</span><span>—</span></div><div class="mbar"><i style="width:0%;background:'+color+'"></i></div></div>';
   const pct=clamp(val/target*100,0,100),over=val>target*1.05;
   return`<div class="macro"><div class="mt"><span><i class="dot" style="background:${color}"></i>${label}</span><span>${fmt(val)} / ${fmt(target)} г</span></div><div class="mbar"><i class="${over?"overb":""}" style="width:${pct}%;background:${color}"></i></div></div>`;
 }
 function ringSVG(tot,tg,key){
+  if(tg.restricted)return '<div class="ringwrap"><div class="ringcenter"><div class="lbl">Расчёт отключён</div><div class="sub">Калорийные цели доступны только взрослым</div></div></div>';
   const R=84,C=2*Math.PI*R,pct=clamp(tot.kcal/tg.kcal,0,1),over=tot.kcal>tg.kcal;
   const rem=tg.kcal-tot.kcal;
   return`<div class="ringwrap"><svg viewBox="0 0 196 196" aria-hidden="true">
@@ -2210,10 +2217,10 @@ function pageToday(){
   const T=todayStr(),tg=targets(),tot=dayTotals(T),p=state.profile;
   const h=new Date().getHours();const greet=h<5?"Доброй ночи":h<12?"Доброе утро":h<18?"Добрый день":"Добрый вечер";
   const dayN=diffDays(p.createdAt,T)+1;
-  const wl=state.water[T]||0,wpct=clamp(wl/tg.water,0,1);
+  const wl=state.water[T]||0,wpct=tg.water>0?clamp(wl/tg.water,0,1):0;
   const hlog=state.habits.log[T]||[],hdone=hlog.length,hn=state.habits.defs.length;
   const tip=TIPS[(Math.floor(parseD(T).getTime()/864e5)+ui.tipOff)%TIPS.length];
-  const rem=tg.kcal-tot.kcal;
+  const rem=tg.restricted?0:tg.kcal-tot.kcal;
   const emptyMeals=MEAL_KEYS.filter(k=>mealKcal(T,k)===0);
   const H=150,ty=(1-wpct)*H;
   return`
@@ -2222,11 +2229,12 @@ function pageToday(){
     <div class="reason"><span class="q">«</span><span><b class="xs" style="color:var(--amber-500);display:block;text-transform:uppercase;letter-spacing:.6px">Что для тебя важно</b>${esc(p.reason||"Добавь свою причину — она держит в трудные дни")}</span><button data-action="reason-open" aria-label="Изменить причину">✎</button></div>
     <p class="hero-priority">Не нужно делать всё идеально. Достаточно одного полезного шага сегодня.</p>
   </section>
+  ${tg.restricted?'<div class="card" role="note" style="margin-top:12px;border-color:var(--amber-500)"><b>Расчёты для взрослых отключены</b><p class="sm mut" style="margin-top:5px">До 18 лет приложение не задаёт цель калорий, дефицит или макронутриенты. Записывай питание без ограничений и обсуди вопросы веса и рациона со специалистом, который работает с подростками.</p></div>':''}
   ${dailyNavigatorHTML()}
   ${nutritionInsightsHTML()}
   <div class="today-grid">
     <div class="card reveal span2">
-      <h3>🍽 Питание за сегодня <span class="r">ориентир ${fmt(tg.kcal)} ккал</span></h3>
+      <h3>🍽 Питание за сегодня <span class="r">${tg.restricted?'калорийная цель отключена':'ориентир '+fmt(tg.kcal)+' ккал'}</span></h3>
       <div class="ringcard" style="margin-top:12px">
         ${ringSVG(tot,tg,"today")}
         <div class="macrolist">
@@ -2244,14 +2252,14 @@ function pageToday(){
       <details class="today-extra">
         <summary>Дополнительно: составить меню</summary>
         <div class="today-extra-body">
-          <p class="sm mut">Конструктор меню использует встроенные правила и справочник продуктов. Это необязательный инструмент, а не персональная медицинская рекомендация.</p>
-          <button class="btn btn-ai btn-sm" type="button" data-action="ai-open">Составить меню на день</button>
+          <p class="sm mut">${tg.restricted?'Конструктор меню и расчёт порций по калорийной цели отключены для пользователей младше 18 лет.':'Конструктор меню использует встроенные правила и справочник продуктов. Это необязательный инструмент, а не персональная медицинская рекомендация.'}</p>
+          ${tg.restricted?'':'<button class="btn btn-ai btn-sm" type="button" data-action="ai-open">Составить меню на день</button>'}
         </div>
       </details>
-      ${rem>250&&emptyMeals.length?`<div class="aihint">Ориентировочно осталось ${fmt(rem)} ккал. Это ориентир, а не обязательный лимит.</div>`:rem<0?`<div class="aihint" style="background:var(--berry-100);border-color:#F0B9BC;color:var(--berry-600)">Сегодня получилось выше ориентира на ${fmt(-rem)} ккал. Не нужно это компенсировать — просто продолжай обычный режим.</div>`:""}
+      ${!tg.restricted&&rem>250&&emptyMeals.length?`<div class="aihint">Ориентировочно осталось ${fmt(rem)} ккал. Это ориентир, а не обязательный лимит.</div>`:rem<0?`<div class="aihint" style="background:var(--berry-100);border-color:#F0B9BC;color:var(--berry-600)">Сегодня получилось выше ориентира на ${fmt(-rem)} ккал. Не нужно это компенсировать — просто продолжай обычный режим.</div>`:""}
     </div>
     <div class="card watercard reveal">
-      <h3>💧 Вода <span class="r">${Math.round(wpct*100)}%</span></h3>
+      <h3>💧 Вода <span class="r">${tg.restricted?'без цели':Math.round(wpct*100)+'%'}</span></h3>
       <div class="bottlewrap" style="margin-top:10px">
         <svg class="bottle" viewBox="0 0 92 150" aria-hidden="true">
           <defs><clipPath id="bclip"><rect x="10" y="8" width="72" height="134" rx="18"/></clipPath></defs>
@@ -2262,7 +2270,7 @@ function pageToday(){
           </g></g>
           <rect x="10" y="8" width="72" height="134" rx="18" fill="none" stroke="#BBDDF0" stroke-width="2"/>
         </svg>
-        <div><div class="waterpct">${fmt(wl)} <span style="font-size:14px">мл</span></div><div class="waterml">цель ${fmt(tg.water)} мл · ${Math.max(0,Math.round((tg.water-wl)/250))} стаканов до цели</div>
+        <div><div class="waterpct">${fmt(wl)} <span style="font-size:14px">мл</span></div><div class="waterml">${tg.restricted?'Индивидуальная цель не рассчитывается для этого профиля':'цель '+fmt(tg.water)+' мл · '+Math.max(0,Math.round((tg.water-wl)/250))+' стаканов до цели'}</div>
         <div class="waterbtns"><button class="btn btn-g btn-sm" data-action="water-minus">−250</button><button class="btn btn-w btn-sm" data-action="water-plus">＋250 мл</button></div>
         <div class="waterbtns"><button class="chip" data-action="water-chip" data-ml="200">🥛 200</button><button class="chip" data-action="water-chip" data-ml="330">🫗 330</button><button class="chip" data-action="water-chip" data-ml="500">🍶 500</button></div></div>
       </div>
@@ -2286,10 +2294,10 @@ function pageToday(){
 }
 function updateWaterCard(){
   const card=$(".watercard");if(!card)return;
-  const T=todayStr(),tg=targets(),wl=state.water[T]||0,pct=clamp(wl/Math.max(1,tg.water),0,1);
-  const right=card.querySelector("h3 .r");if(right)right.textContent=Math.round(pct*100)+"%";
+  const T=todayStr(),tg=targets(),wl=state.water[T]||0,pct=tg.water>0?clamp(wl/tg.water,0,1):0;
+  const right=card.querySelector("h3 .r");if(right)right.textContent=tg.restricted?"без цели":Math.round(pct*100)+"%";
   const amount=card.querySelector(".waterpct");if(amount)amount.innerHTML=`${fmt(wl)} <span style="font-size:14px">мл</span>`;
-  const remaining=card.querySelector(".waterml");if(remaining)remaining.textContent=`цель ${fmt(tg.water)} мл · ${Math.max(0,Math.round((tg.water-wl)/250))} стаканов до цели`;
+  const remaining=card.querySelector(".waterml");if(remaining)remaining.textContent=tg.restricted?"Индивидуальная цель не рассчитывается для этого профиля":`цель ${fmt(tg.water)} мл · ${Math.max(0,Math.round((tg.water-wl)/250))} стаканов до цели`;
   const wave=card.querySelector(".waveg");if(wave){wave.style.transform=`translateY(${((1-pct)*150).toFixed(1)}px)`;wave.dataset.val=((1-pct)*150).toFixed(1)}
 }
 function updateHabitCard(){
@@ -2360,16 +2368,17 @@ function entryHTML(e,d){
   </div>`;
 }
 function pageNutrition(){
-  const d=ui.diaryDate,T=todayStr(),tg=targets(),tot=dayTotals(d);const rem=tg.kcal-tot.kcal;
+  const d=ui.diaryDate,T=todayStr(),tg=targets(),tot=dayTotals(d);const rem=tg.restricted?0:tg.kcal-tot.kcal;
   const minD=addDays(T,-90);
   const filters=[["all","Все"],["breakfast","🌅 Завтрак"],["lunch","☀️ Обед"],["dinner","🌙 Ужин"],["snack","🍏 Перекус"],["my","💙 Мои"],["ai","План"]];
   return`
   <div class="pagehead"><h1>Питание</h1><span class="sub">дневник еды и история записей</span></div>
+  ${tg.restricted?'<div class="card" role="note" style="margin-bottom:12px;border-color:var(--amber-500)"><b>Калорийные цели отключены</b><p class="sm mut" style="margin-top:5px">Для пользователей младше 18 лет дневник не рассчитывает дефицит и нормы БЖУ. Не ограничивай питание по цифрам приложения; при вопросах об изменении веса обратись к специалисту по подростковому питанию.</p></div>':''}
   <div class="nutr-top">
     <div class="datenav"><button data-action="date-prev" ${d<=minD?"disabled":""} aria-label="Предыдущий день">‹</button><span class="dlabel">${d===T?"Сегодня":d===addDays(T,-1)?"Вчера":dNice(d)} · ${dNice(d)}</span><button data-action="date-next" ${d>=T?"disabled":""} aria-label="Следующий день">›</button></div>
     ${d!==T?'<button class="chip" data-action="date-today">К сегодня</button>':""}
     <span class="sp"></span>
-    <span class="kchip ${rem<0?"overc":""}"><span class="kc">${fmt(tot.kcal)}</span> / ${fmt(tg.kcal)} ккал ${rem<0?"· +"+fmt(-rem):"· ост. "+fmt(rem)}</span>
+    ${tg.restricted?'<span class="chip">Калорийная цель отключена</span>':`<span class="kchip ${rem<0?"overc":""}"><span class="kc">${fmt(tot.kcal)}</span> / ${fmt(tg.kcal)} ккал ${rem<0?"· +"+fmt(-rem):"· ост. "+fmt(rem)}</span>`}
   </div>
   <div class="nutr-tools">
     <div class="searchbox"><input class="inp" placeholder="Поиск по дневнику…" value="${esc(ui.nutrQ)}" data-input="nutr-q" aria-label="Поиск по дневнику"></div>
@@ -2384,7 +2393,7 @@ function pageNutrition(){
     <div>
       <div class="card daysum">
         <h3>📊 Итог дня</h3>
-        <div style="font-size:26px;font-weight:800;color:var(--leaf-300);margin:6px 0 12px">${fmt(tot.kcal)} <span style="font-size:13px;color:#9DB4A6">из ${fmt(tg.kcal)} ккал</span></div>
+        ${tg.restricted?'<p class="sm mut" style="margin:8px 0 12px">Калорийная цель и сравнение с ней отключены для этого профиля.</p>':`<div style="font-size:26px;font-weight:800;color:var(--leaf-300);margin:6px 0 12px">${fmt(tot.kcal)} <span style="font-size:13px;color:#9DB4A6">из ${fmt(tg.kcal)} ккал</span></div>`}
         <div class="macrolist">
           ${macroBar("Белки",tot.p,tg.protein,"var(--prot)")}
           ${macroBar("Жиры",tot.f,tg.fat,"var(--fat)")}
@@ -2400,7 +2409,7 @@ function pageNutrition(){
         <summary>Дополнительные инструменты питания</summary>
         <div class="progress-extra-body">
           <p class="sm mut">Нужны не каждый день — оставил их отдельно, чтобы дневник был проще.</p>
-          <button class="btn btn-ai btn-block" type="button" data-action="ai-open">Составить меню по ориентиру</button>
+          ${tg.restricted?'':'<button class="btn btn-ai btn-block" type="button" data-action="ai-open">Составить меню по ориентиру</button>'}
           <button class="btn btn-g btn-block" type="button" data-action="recipes-open">Бюджетные рецепты</button>
           <button class="btn btn-g btn-block" type="button" data-action="shopping-open">Список покупок</button>
         </div>
@@ -2411,7 +2420,8 @@ function pageNutrition(){
 function renderDiaryPartial(){$("#diaryList").innerHTML=diaryListHTML(ui.diaryDate);bindDrag();renderBulk()}
 function bindNutrition(){bindDrag();renderBulk()}
 function bindDrag(){
-  const list=$("#diaryList");if(!list)return;
+  const list=$("#diaryList");if(!list||list.dataset.dragBound==="1")return;
+  list.dataset.dragBound="1";
   list.addEventListener("dragstart",e=>{const row=e.target.closest(".entry");if(!row||ui.selMode)return;dragId=row.dataset.id;row.classList.add("dragging");e.dataTransfer.effectAllowed="move";try{e.dataTransfer.setData("text/plain",dragId)}catch(_){}});
   list.addEventListener("dragover",e=>{const row=e.target.closest(".entry");if(!row||!dragId||row.dataset.id===dragId)return;const d=ui.diaryDate;const a=dayEntries(d).find(x=>x.id===dragId),b=dayEntries(d).find(x=>x.id===row.dataset.id);if(!a||!b||a.meal!==b.meal)return;e.preventDefault();row.classList.add("dragover")});
   list.addEventListener("dragleave",e=>{const row=e.target.closest(".entry");if(row)row.classList.remove("dragover")});
@@ -2580,13 +2590,14 @@ function pageCoach(){
         <p class="sm mut" style="margin-top:4px">Еда была не из-за голода? Запиши эпизод — так будет проще заметить закономерности.</p>
         <button class="btn btn-p btn-sm" style="margin-top:10px" data-action="ep-open">＋ Записать эпизод</button>
         <div style="margin-top:12px">${eps.length?eps.map(e=>{const tr=TRIGGERS.find(t=>t[0]===e.trigger)||["","🔁"];const phys=e.hunger>=7;
-          return`<div class="epitem"><div class="eh"><span class="epbadge ${phys?"phys":""}">${tr[1]} ${esc(e.trigger)}</span><span class="xs mut b">голод ${e.hunger}/10</span><span class="xs mut" style="margin-left:auto">${dNice(e.d)}</span></div><div class="et">${esc(e.action)}</div>${e.after?`<div class="xs mut" style="margin-top:4px">После: ${esc(e.after)}</div>`:""}${!phys?`<div class="ei2">💡 Физический голод ${e.hunger}/10 — похоже, это была эмоция. Пауза 10 минут + замена действия.</div>`:""}</div>`}).join(""):'<p class="sm mut">Эпизодов пока нет — и это тоже результат.</p>'}</div>
+          return`<div class="epitem"><div class="eh"><span class="epbadge ${phys?"phys":""}">${tr[1]} ${esc(e.trigger)}</span><span class="xs mut b">голод ${e.hunger}/10</span><span class="xs mut" style="margin-left:auto">${dNice(e.d)}</span></div><div class="et">${esc(e.action)}</div>${e.after?`<div class="xs mut" style="margin-top:4px">После: ${esc(e.after)}</div>`:""}${!phys?`<div class="ei2">💡 Низкая субъективная оценка физического голода может подсказать, что стоит обратить внимание на эмоции и обстоятельства. Это не диагноз; не игнорируй физический голод.</div>`:""}</div>`}).join(""):'<p class="sm mut">Эпизодов пока нет — и это тоже результат.</p>'}</div>
       </div>
     </div>
   </div>`;
 }
 function bindCoach(){const sc=$("#chatScroll");if(sc)sc.scrollTop=sc.scrollHeight}
 function coachReply(q){
+  if(Number(state.profile.age)<18)return{text:"Этот помощник и калькулятор питания рассчитаны на взрослых. Я не буду рекомендовать тебе дефицит калорий или снижение веса. Если есть вопросы о питании, росте или весе, обсуди их с родителем/опекуном и педиатром или квалифицированным диетологом, работающим с подростками."};
   const s=q.toLowerCase();const tg=targets();const tot=dayTotals(todayStr());const rem=tg.kcal-tot.kcal;
   const has=(...ws)=>ws.some(w=>s.includes(w));
   if(has("создай цель","добавь цель","новая цель","создать цель","новую цель","создай новую"))return{text:"Открою форму единой цели. Выбери направление, измеримый результат и удобный шаг прогресса. Цель сохранится в общем разделе «Мой план».",action:{type:"goal"}};
@@ -2600,20 +2611,19 @@ function coachReply(q){
   if(has("добавить движение","добавь движение","запиши шаги","добавить шаги"))return{text:"Открою форму, чтобы добавить фактически пройденные шаги. Если устройство не поддерживает датчик, ручной ввод остаётся доступен.",action:{type:"steps"}};
   if(has("план","собери","составь","меню","рацион"))return{text:`Давай я соберу план под твою норму ${fmt(tg.kcal)} ккал. Сейчас записано ${fmt(tot.kcal)} — ${rem>200?`распределю оставшиеся ${fmt(rem)} ккал на пустые приёмы`:"могу расписать весь день заново"}. Подберу блюда, взвешу порции и сам запишу всё в дневник. ✨`,action:{type:"plan"}};
   if(has("перекус","перекусить","пожевать","хочется есть","проголодал")){
-    if(rem<80)return{text:`Осталось всего ${fmt(Math.max(0,rem))} ккал — лучше чай, вода или огурец с зеленью. Если голод физический и сильный, добавь 100–150 ккал белка: это не сорвёт путь, голодание — сорвёт.`};
     const opts=[["yogurt",150],["apple",180],["cottage",120],["kefir",250],["bar",50]].filter(([id])=>foodById(id));
-    const fit=opts.map(([id,g])=>({f:foodById(id),g,k:roundKcal(foodById(id).kcal*g/100)})).filter(o=>o.k<=Math.max(120,rem*.6));
-    const o=fit.length?pick(fit):{f:foodById("apple"),g:180,k:94};
-    return{text:`На остаток ${fmt(rem)} ккал советую: ${o.f.emoji} ${o.f.name} — ${o.g} ${o.f.unit==="мл"?"мл":"г"}, это ${o.k} ккал и хороший белок/клетчатка. Записать?`,action:{type:"log",foodId:o.f.id,grams:o.g,kcal:o.k}};
+    const choices=opts.map(([id,g])=>({f:foodById(id),g,k:roundKcal(foodById(id).kcal*g/100)}));
+    const o=pick(choices);
+    return{text:`Вариант перекуса: ${o.f.emoji} ${o.f.name} — ${o.g} ${o.f.unit==="мл"?"мл":"г"} (примерно ${o.k} ккал по справочнику). Это просто идея, а не лимит: ориентируйся на голод, насыщение и свои потребности. Записать?`,action:{type:"log",foodId:o.f.id,grams:o.g,kcal:o.k}};
   }
-  if(has("стоит","плато","не худею","не уходит","остановил"))return{text:`Плато — часть тропы, а не её конец. 🌿\n\n1) Вес колеблется ±1–2 кг из-за воды — смотри жёлтую линию среднего в Прогрессе.\n2) Если среднее стоит 3+ недели: проверь «невидимые» калории — масло, соусы, доедание за детьми.\n3) Добавь 1500–2000 шагов и проверь сон: недосып тормозит всё.\n\nНе режь калории ниже ${state.profile.sex==="m"?"1500":"1200"} — устойчивость важнее скорости.`};
+  if(has("стоит","плато","не худею","не уходит","остановил"))return{text:`Изменение веса не всегда идёт линейно: на него влияют вода, пищеварение, сон, стресс, лекарства и другие факторы. 🌿\n\nСмотри на тенденцию за несколько недель, а не на отдельные взвешивания. Не компенсируй колебания голоданием или дополнительными тренировками и не сокращай питание резко. Если изменения веса беспокоят или есть симптомы, обсуди ситуацию с врачом или диетологом.`};
   if(has("сорвал","срыв","переел","переела","объел","наелась","виноват","стыдно"))return{text:`Стоп. Один эпизод не отменяет ${streakCalc()} дней пути — как один дождь не отменяет лето. 🌧→☀️\n\nСрыв — это данные, не приговор. Запиши эпизод в журнал эмоционального голода: что было перед ним — стресс, усталость, скука?\n\nСледующий приём пищи — обычный, по плану. Не «отрабатывай» и не голодай: качели «переел–ограничил» и есть главный механизм срывов.`};
   if(has("сколько","норма","калори","дефицит")&&!has("перекус"))return{text:`Твоя норма — ${fmt(tg.kcal)} ккал/день (поддержка ≈ ${fmt(tg.tdee)}, дефицит заложен).\n\nОриентиры: белки ${tg.protein} г · жиры ${tg.fat} г · углеводы ${tg.carbs} г · клетчатка ${tg.fiber} г.\n\nСегодня съедено ${fmt(tot.kcal)} — осталось ${fmt(Math.max(0,rem))} ккал. Хочешь, распределю остаток сам?`,action:{type:"plan"}};
-  if(has("вод","пить","жажд"))return{text:`Цель по воде — ${fmt(tg.water)} мл. Сегодня ${fmt(state.water[todayStr()]||0)} мл.\n\nЛайфхаки: стакан после каждого туалета, бутылка на рабочем столе, вода перед каждым приёмом пищи. Часто «голод» в 16:00 — это жажда. Отмечай кнопками на Сегодня 💧`};
+  if(has("вод","пить","жажд"))return{text:`В дневнике отмечено ${fmt(state.water[todayStr()]||0)} мл. Потребность в жидкости зависит от температуры, активности, питания и состояния здоровья; не нужно заставлять себя пить по жёсткому расписанию. Держи воду под рукой и ориентируйся на жажду и рекомендации своего врача.`};
   if(has("белок","белк","protein"))return{text:`Белок — твой главный союзник: сытость, мышцы, термический эффект.\n\nЦель: ${tg.protein} г/день. Сегодня ${fmt(tot.p)} г.\n\nПроще всего добрать: греческий йогурт (9 г/100), творог (17 г/100), грудка (31 г/100), тунец (21 г/100). Начни с белка в завтраке — день пойдёт сытнее.`};
   if(has("сладк","шоколад","сахар","тянет","торт","печень"))return{text:`Тяга к сладкому — не слабость. Обычно это: недосып, недобор белка, стресс или запрет.\n\nРаботает: 1) запланированные 100–150 ккал сладкого в день без вины (15 г тёмного шоколада = 90 ккал), 2) белок в каждый приём, 3) пауза 10 минут — тяга это волна, она спадает.\n\nЗапрет усиливает тягу. План — обезвреживает. 🍫`};
-  if(has("сон","спать","устал","не сплю"))return{text:`Сон — невидимый диетолог: при сне <6 ч грелин растёт, и завтрашний день приносит +300 ккал тяги к сладкому.\n\nМинимум для старта: экран убрать за час до сна, спальня прохладная, одинаковое время подъёма. Отметь привычку «Сон 7+» — увидишь связь с голодом через неделю. 😴`};
-  if(has("спорт","тренир","шаг","ходь","бег"))return{text:`Для снижения веса база — шаги, не зал: ${fmt(state.profile.stepGoal)} шагов ≈ ${fmt(state.profile.stepGoal*.04)} ккал и минус кортизол.\n\nСегодня ${fmt(state.steps[todayStr()]||0)} шагов. Включи шагомер в Прогрессе или добавляй вручную. Силовые 2 раза в неделю сохранят мышцы — тогда уйдёт именно жир. 🚶‍♀️`};
+  if(has("сон","спать","устал","не сплю"))return{text:`Недостаток сна может влиять на самочувствие, аппетит и восстановление, но эффект у разных людей отличается. Попробуй поддерживать регулярный режим, сделать спальню комфортной и сократить яркий экран перед сном. Если проблемы со сном сохраняются, обсуди их со специалистом. 😴`};
+  if(has("спорт","тренир","шаг","ходь","бег"))return{text:`Движение полезно не только для веса: оно поддерживает выносливость, настроение и общее здоровье. Сегодня отмечено ${fmt(state.steps[todayStr()]||0)} шагов. Выбирай посильную активность, которая нравится, и увеличивай нагрузку постепенно. Не нужно «отрабатывать» еду тренировками. 🚶‍♀️`};
   if(has("привет","здравств","hi","hello","хай"))return{text:`Привет! 🌿 Рада видеть на тропе. Могу собрать план еды под норму, подсказать перекус на остаток калорий или разобрать плато и срывы. Что беспокоит?`};
   if(has("спасибо","благодар","круто","класс"))return{text:`Всегда рядом! 🌿 Помни: ты строишь не диету на месяц, а образ жизни на годы. Маленькие шаги каждый день — и тропа сама выведет. Возвращайся, когда нужно.`};
   if(has("вес","взвес"))return{text:`Сейчас ${fmt1(latestWeight())} кг, цель ${fmt1(state.profile.goalWeight)} кг — осталось ${fmt1(Math.max(0,latestWeight()-state.profile.goalWeight))} кг.\n\nВзвешивайся утром натощак и записывай в Прогрессе. Смотри на среднее за 7 дней: дневные скачки — это вода, не жир.`};
@@ -2751,7 +2761,7 @@ function validBackupState(x){
   if(!x||typeof x!=="object"||Array.isArray(x)||x.v!==2||!x.profile||typeof x.profile!=="object"||!x.diary||typeof x.diary!=="object"||Array.isArray(x.diary))return false;
   // A name is optional in the profile. Backups made before a user enters a name
   // must still be restorable.
-  if(typeof x.profile.name!=="string"||x.profile.name.length>80)return false;
+  if(x.profile.name!==undefined&&x.profile.name!==null&&(typeof x.profile.name!=="string"||x.profile.name.length>80))return false;
   if(!Number.isFinite(Number(x.profile.age))||!Number.isFinite(Number(x.profile.height))||!Number.isFinite(Number(x.profile.startWeight)))return false;
   const days=Object.entries(x.diary);if(days.length>10000)return false;
   for(const [d,entries] of days){
@@ -2789,12 +2799,12 @@ function pageProfile(){
   <div class="card reveal">
     <div class="profhead"><div class="avatar">${esc(p.avatar||"🌿")}</div><div><h2>${esc(p.name)}</h2><div class="sm mut">В пути с ${dNice(p.createdAt)} · день ${dayN} · 🔥 серия ${streakCalc()}</div></div><span class="sp"></span><button class="btn btn-g btn-sm" data-action="settings-open">⚙️ Изменить данные и цели</button></div>
     <div class="plist">
-      <div class="pi"><span>Текущий вес</span><b>${fmt1(latestWeight())} кг</b></div>
-      <div class="pi"><span>Цель</span><b>${fmt1(p.goalWeight)} кг</b></div>
-      <div class="pi"><span>Норма калорий</span><b>${fmt(tg.kcal)} ккал</b></div>
-      <div class="pi"><span>Белки</span><b>${tg.protein} г</b></div>
-      <div class="pi"><span>Клетчатка</span><b>${tg.fiber} г</b></div>
-      <div class="pi"><span>Вода</span><b>${fmt(tg.water)} мл</b></div>
+      <div class="pi"><span>Текущий вес</span><b>${tg.restricted?'—':fmt1(latestWeight())+' кг'}</b></div>
+      <div class="pi"><span>Цель по весу</span><b>${tg.restricted?'отключена':fmt1(p.goalWeight)+' кг'}</b></div>
+      <div class="pi"><span>Норма калорий</span><b>${tg.restricted?'не рассчитывается':fmt(tg.kcal)+' ккал'}</b></div>
+      <div class="pi"><span>Белки</span><b>${tg.restricted?'—':tg.protein+' г'}</b></div>
+      <div class="pi"><span>Клетчатка</span><b>${tg.restricted?'—':tg.fiber+' г'}</b></div>
+      <div class="pi"><span>Вода</span><b>${tg.restricted?'—':fmt(tg.water)+' мл'}</b></div>
       <div class="pi"><span>Шаги сегодня</span><b>${fmt(state.steps[T]||0)}</b></div>
       <div class="pi"><span>Дней с записями</span><b>${daysLogged}</b></div>
     </div>
@@ -3354,6 +3364,7 @@ function undoSnapshot(date){return undoSnapshotMany([date])}
 
 /* ================= AI modal ================= */
 function openAI(){
+  if(Number(state.profile.age)<18){toast("ℹ️","План питания по калорийной цели доступен только взрослым. Для подростков не следует использовать дефицит калорий из этого приложения.");return}
   const T=todayStr(),tg=targets();
   const existing={};MEAL_KEYS.forEach(k=>existing[k]=mealKcal(T,k));
   const eaten=dayTotals(T).kcal;
@@ -3431,6 +3442,7 @@ function refreshPlanMarkup(html){
 }
 function refreshPlanBody(){if(ui.plan)refreshPlanMarkup(planBodyHTML())}
 function applyPlan(){
+  if(Number(state.profile.age)<18){toast("ℹ️","Расчётный план питания недоступен для этого профиля.");return}
   const plan=ui.plan;if(!plan)return;
   const T=todayStr(),P=ui.planParams;
   const undo=undoSnapshot(T);
@@ -3488,7 +3500,7 @@ function settingsHTML(){
     <div class="field"><label class="f">Имя</label><input class="inp" name="name" aria-label="Имя профиля" value="${esc(p.name)}" required maxlength="30" data-input="set-live"></div>
     <div class="field"><label class="f">Аватар</label><select class="inp" name="avatar" aria-label="Аватар профиля">${["🌿","🦊","🐢","🦋","🌸","🔥","🧘‍♀️","🏔","🌻","🐬"].map(a=>`<option ${p.avatar===a?"selected":""}>${a}</option>`).join("")}</select></div>
     <div class="field"><label class="f">Пол</label><select class="inp" name="sex" aria-label="Пол для расчёта нормы" data-change="set-live"><option value="f" ${p.sex==="f"?"selected":""}>женский</option><option value="m" ${p.sex==="m"?"selected":""}>мужской</option></select></div>
-    <div class="field"><label class="f">Возраст</label><input class="inp" name="age" aria-label="Возраст" inputmode="numeric" value="${p.age}" data-input="set-live"></div>
+    <div class="field"><label class="f">Возраст</label><input class="inp" name="age" type="number" min="18" max="90" aria-label="Возраст" inputmode="numeric" value="${p.age}" data-input="set-live"></div>
     <div class="field"><label class="f">Рост, см</label><input class="inp" name="height" aria-label="Рост в сантиметрах" inputmode="numeric" value="${p.height}" data-input="set-live"></div>
     <div class="field"><label class="f">Стартовый вес, кг</label><input class="inp" name="startWeight" aria-label="Стартовый вес в килограммах" inputmode="decimal" value="${p.startWeight}"></div>
     <div class="field"><label class="f">Цель, кг</label><input class="inp" name="goalWeight" aria-label="Целевой вес в килограммах" inputmode="decimal" value="${p.goalWeight}" data-input="set-live"></div>
@@ -3532,7 +3544,7 @@ function validateSettingsForm(){
   const fd=new FormData(f),errors=[];
   if(!String(fd.get("name")||"").trim())errors.push("Имя профиля");
   const ranges=[
-    ["age","Возраст",14,90],["height","Рост",120,230],
+    ["age","Возраст",18,90],["height","Рост",120,230],
     ["startWeight","Стартовый вес",30,300],["goalWeight","Целевой вес",30,200],
     ["fiber","Клетчатка",10,60],["water","Вода",1000,5000],
     ["stepGoal","Цель шагов",2000,30000]
@@ -3553,7 +3565,9 @@ function validateSettingsForm(){
   if(err){err.textContent="";err.classList.remove("show")}
   return true;
 }
-function calcPreviewHTML(tg){return`<div class="xs b mut" style="text-transform:uppercase;letter-spacing:.5px">Твоя расчётная норма (Миффлин–Сан Жеор)</div><div class="cpk">${fmt(tg.kcal)} ккал/день</div><div class="cpm"><span><i class="dot" style="background:var(--prot)"></i>Б ${tg.protein} г</span><span><i class="dot" style="background:var(--fat)"></i>Ж ${tg.fat} г</span><span><i class="dot" style="background:var(--carb)"></i>У ${tg.carbs} г</span><span>поддержка ≈ ${fmt(tg.tdee)}</span></div>`}
+function calcPreviewHTML(tg){
+  if(tg.restricted)return '<div class="sm mut">Этот калькулятор использует взрослую формулу Миффлина–Сан Жеора. Для возраста до 18 лет калорийные и макронутриентные цели не рассчитываются.</div>';
+  return`<div class="xs b mut" style="text-transform:uppercase;letter-spacing:.5px">Твоя расчётная норма (Миффлин–Сан Жеор)</div><div class="cpk">${fmt(tg.kcal)} ккал/день</div><div class="cpm"><span><i class="dot" style="background:var(--prot)"></i>Б ${tg.protein} г</span><span><i class="dot" style="background:var(--fat)"></i>Ж ${tg.fat} г</span><span><i class="dot" style="background:var(--carb)"></i>У ${tg.carbs} г</span><span>поддержка ≈ ${fmt(tg.tdee)}</span></div>`}
 function settingsLive(){
   const p=readSettingsForm();if(!p)return;
   p._w=state.weights;const tg=calcTargets(p);
@@ -3713,12 +3727,13 @@ function cmpHTML(){
 function openOnboard(){
   openModal("🌱 Новый путь",`
   <p class="sm mut" style="margin-bottom:12px"><b style="color:var(--berry-600)">Текущие данные будут удалены.</b> Заполни анкету — начнём с чистого листа. Перед сбросом скачай резервную копию, чтобы иметь возможность вернуться к истории.</p>
+  <p class="sm mut" style="margin-bottom:12px">Калькулятор использует взрослую формулу и предназначен только для пользователей 18+. Он не заменяет консультацию врача или диетолога и не подходит для беременности, грудного вскармливания, расстройств пищевого поведения и состояний, требующих лечебного питания.</p>
   <button class="btn btn-g btn-sm" type="button" data-action="export-json" style="margin-bottom:12px">📦 Скачать копию перед сбросом</button>
   <form data-form="onboard">
   <div class="formgrid">
     <div class="field"><label class="f">Имя *</label><input class="inp" name="name" aria-label="Имя" required maxlength="30" autofocus></div>
     <div class="field"><label class="f">Пол</label><select class="inp" name="sex" aria-label="Пол для расчёта"><option value="f">женский</option><option value="m">мужской</option></select></div>
-    <div class="field"><label class="f">Возраст *</label><input class="inp" name="age" aria-label="Возраст в годах" inputmode="numeric" required placeholder="30"></div>
+    <div class="field"><label class="f">Возраст *</label><input class="inp" name="age" type="number" min="18" max="90" aria-label="Возраст в годах" inputmode="numeric" required placeholder="30"></div>
     <div class="field"><label class="f">Рост, см *</label><input class="inp" name="height" aria-label="Рост в сантиметрах" inputmode="numeric" required placeholder="168"></div>
     <div class="field"><label class="f">Вес сейчас, кг *</label><input class="inp" name="weight" aria-label="Текущий вес в килограммах" inputmode="decimal" required placeholder="78,5"></div>
     <div class="field"><label class="f">Цель, кг *</label><input class="inp" name="goal" aria-label="Целевой вес в килограммах" inputmode="decimal" required placeholder="68"></div>
@@ -4160,7 +4175,7 @@ document.addEventListener("submit",e=>{
     const action=(fd.get("action")||"").toString().trim();if(!action)return;
     state.episodes.push({id:uid(),d:todayStr(),trigger:ui.epTrig,hunger:ui.epHunger,action,after:ui.epAfter,ts:Date.now()});
     save();closeModal();render();fx("habit");
-    toast("🧠",ui.epHunger<=4?"Записано. Это был эмоциональный голод — паттерн виден в журнале":"Эпизод записан");return;
+    toast("🧠",ui.epHunger<=4?"Записано. Низкая оценка физического голода — подсказка для размышления, не диагноз.":"Эпизод записан");return;
   }
   if(kind==="ped-manual"||kind==="ped-quick"){
     const stepsRaw=(fd.get("steps")||"").toString().trim(),n=Math.round(num(stepsRaw));if(!isNumericInput(stepsRaw)||n<1||n>100000||Math.abs(num(stepsRaw)-n)>.000001){toast("⚠️","Введи целое число шагов от 1 до 100 000");return}
@@ -4207,7 +4222,7 @@ document.addEventListener("submit",e=>{
     const ageRaw=(fd.get("age")||"").toString(),heightRaw=(fd.get("height")||"").toString(),weightRaw=(fd.get("weight")||"").toString(),goalRaw=(fd.get("goal")||"").toString();
     const age=num(ageRaw),height=num(heightRaw),weight=num(weightRaw),goal=num(goalRaw);
     const er=$("#obErr");
-    if(!name||![ageRaw,heightRaw,weightRaw,goalRaw].every(isNumericInput)||age<14||age>90||height<120||height>230||weight<35||weight>300||goal<35||goal>=weight){er.textContent="Проверь анкету: возраст 14–90, рост 120–230, вес 35–300, цель меньше текущего веса.";er.classList.add("show");return}
+    if(!name||![ageRaw,heightRaw,weightRaw,goalRaw].every(isNumericInput)||age<18||age>90||height<120||height>230||weight<35||weight>300||goal<35||goal>=weight){er.textContent="Для создания профиля нужен возраст 18–90 лет. Проверь также рост 120–230 см, вес 35–300 кг и цель меньше текущего веса.";er.classList.add("show");return}
     const T=todayStr();
     const profile={name,avatar:"🌿",sex:fd.get("sex"),age,height,startWeight:weight,goalWeight:goal,activity:num(fd.get("activity")),pace:fd.get("pace"),kcalOverride:0,protPerKg:1.6,fatPct:30,fiber:28,water:clamp(Math.round(weight*30/100)*100,1500,3500),stepGoal:8000,reason:(fd.get("reason")||"").toString().trim(),createdAt:T,_w:null};
     cancelPendingChatReplies();
