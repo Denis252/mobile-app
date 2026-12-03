@@ -1,0 +1,30 @@
+name: index-html-static-check
+
+on:
+  pull_request:
+    paths:
+      - "index.html"
+      - "scripts/check-index-html.mjs"
+      - ".github/workflows/index-html-check.yml"
+  push:
+    paths:
+      - "index.html"
+      - "scripts/check-index-html.mjs"
+      - ".github/workflows/index-html-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  index-html:
+    name: Validate standalone web app
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check HTML JavaScript and nutrition edge cases
+        run: node scripts/check-index-html.mjs
