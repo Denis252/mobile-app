@@ -3589,6 +3589,7 @@ function validateSettingsForm(){
     const raw=fd.get(key);
     if(!isNumericInput(raw)||num(raw)<min||num(raw)>max)errors.push(`${label}: ${min}–${max}`);
   }
+  if(isNumericInput(fd.get("height"))&&isNumericInput(fd.get("goalWeight"))&&num(fd.get("height"))>=120&&num(fd.get("goalWeight"))/Math.pow(num(fd.get("height"))/100,2)<18.5)errors.push("Целевой ИМТ ниже 18,5: приложение не рекомендует снижать вес до такого значения");
   if(![1.2,1.375,1.55,1.725].includes(num(fd.get("activity"))))errors.push("Уровень активности");
   if(!["f","m"].includes(fd.get("sex")))errors.push("Пол для расчёта");
   if(!["slow","mid","fast"].includes(fd.get("pace")))errors.push("Темп снижения");
@@ -4261,7 +4262,7 @@ document.addEventListener("submit",e=>{
     const ageRaw=(fd.get("age")||"").toString(),heightRaw=(fd.get("height")||"").toString(),weightRaw=(fd.get("weight")||"").toString(),goalRaw=(fd.get("goal")||"").toString();
     const age=num(ageRaw),height=num(heightRaw),weight=num(weightRaw),goal=num(goalRaw);
     const er=$("#obErr");
-    if(!name||![ageRaw,heightRaw,weightRaw,goalRaw].every(isNumericInput)||age<18||age>90||height<120||height>230||weight<35||weight>300||goal<35||goal>=weight){er.textContent="Для создания профиля нужен возраст 18–90 лет. Проверь также рост 120–230 см, вес 35–300 кг и цель меньше текущего веса.";er.classList.add("show");return}
+    if(!name||![ageRaw,heightRaw,weightRaw,goalRaw].every(isNumericInput)||age<18||age>90||height<120||height>230||weight<35||weight>300||goal<35||goal>=weight||goal/Math.pow(height/100,2)<18.5){er.textContent="Для создания профиля нужен возраст 18–90 лет. Проверь рост 120–230 см, вес 35–300 кг, цель ниже текущего веса и целевой ИМТ не ниже 18,5.";er.classList.add("show");return}
     const T=todayStr();
     const profile={name,avatar:"🌿",sex:fd.get("sex"),age,height,startWeight:weight,goalWeight:goal,activity:num(fd.get("activity")),pace:fd.get("pace"),kcalOverride:0,protPerKg:1.6,fatPct:30,fiber:28,water:clamp(Math.round(weight*30/100)*100,1500,3500),stepGoal:8000,reason:(fd.get("reason")||"").toString().trim(),createdAt:T,_w:null};
     cancelPendingChatReplies();
