@@ -2189,7 +2189,7 @@ function weeklyCompassHTML(){
 }
 function achievementData(){
   const totalLogged=Object.values(state.diary).filter(a=>Array.isArray(a)&&a.length).length;
-  const waterDays=Object.keys(state.water).filter(d=>(state.water[d]||0)>=targets().water).length;
+  const tg=targets(),waterDays=tg.restricted?0:Object.keys(state.water).filter(d=>(state.water[d]||0)>=tg.water).length;
   const notes=state.notes.length;
   const checks=Object.values(state.checkins||{}).filter(x=>x&&x.mood).length;
   const habits=Object.values(state.habits.log||{}).reduce((n,a)=>n+(Array.isArray(a)?a.length:0),0);
@@ -2337,7 +2337,7 @@ function filteredEntries(d){
   let arr=[...dayEntries(d)];
   if(ui.nutrFilter!=="all"){if(MEAL_KEYS.includes(ui.nutrFilter))arr=arr.filter(e=>e.meal===ui.nutrFilter);else if(ui.nutrFilter==="my")arr=arr.filter(e=>e.source==="custom");else if(ui.nutrFilter==="ai")arr=arr.filter(e=>e.source==="ai")}
   if(ui.nutrQ){const q=ui.nutrQ.toLowerCase();arr=arr.filter(e=>e.name.toLowerCase().includes(q))}
-  if(ui.nutrSort==="kcal")arr.sort((a,b)=>entryCalc(b).kcal-entryCalc(a).kcal);
+  if(ui.nutrSort==="kcal"&&Number(state.profile.age)>=18)arr.sort((a,b)=>entryCalc(b).kcal-entryCalc(a).kcal);
   else if(ui.nutrSort==="name")arr.sort((a,b)=>a.name.localeCompare(b.name,"ru"));
   else arr.sort((a,b)=>a.ts-b.ts);
   return arr;
@@ -2354,17 +2354,17 @@ function diaryListHTML(d){
   }
   return keys.map(k=>{
     const es=arr.filter(e=>e.meal===k);const mk=mealKcal(d,k);
-    return`<div class="card mealcard"><div class="mealhead"><span class="mi">${MEALS[k].icon}</span><span class="mn">${MEALS[k].label}</span><span class="mk">${mk?fmt(mk)+" ккал":""}</span><button class="addmini" data-action="add-open" data-meal="${k}" aria-label="Добавить в ${MEALS[k].label}">＋</button></div>
-    ${es.length?es.map(e=>entryHTML(e,d)).join(""):`<div class="mealempty">Пока пусто <span class="sp"></span><button class="btn btn-g btn-xs" data-action="add-open" data-meal="${k}">＋ еда</button><button class="btn btn-ai btn-xs" data-action="ai-open">✨ План</button></div>`}</div>`;
+    return`<div class="card mealcard"><div class="mealhead"><span class="mi">${MEALS[k].icon}</span><span class="mn">${MEALS[k].label}</span>${Number(state.profile.age)>=18?`<span class="mk">${mk?fmt(mk)+" ккал":""}</span>`:""}<button class="addmini" data-action="add-open" data-meal="${k}" aria-label="Добавить в ${MEALS[k].label}">＋</button></div>
+    ${es.length?es.map(e=>entryHTML(e,d)).join(""):`<div class="mealempty">Пока пусто <span class="sp"></span><button class="btn btn-g btn-xs" data-action="add-open" data-meal="${k}">＋ еда</button>${Number(state.profile.age)>=18?'<button class="btn btn-ai btn-xs" data-action="ai-open">✨ План</button>':""}</div>`}</div>`;
   }).join("");
 }
 function entryHTML(e,d){
-  const c=entryCalc(e);const sel=ui.selected.has(e.id);
+  const c=entryCalc(e),restricted=Number(state.profile.age)<18;const sel=ui.selected.has(e.id);
   return`<div class="entry ${ui.selMode?"selmode":""} ${sel?"sel":""} ${ui.flash.has(e.id)?"flash":""}" data-action="${ui.selMode?"sel-toggle":"entry-open"}" data-id="${esc(e.id)}" data-date="${esc(d)}" ${!ui.selMode?'draggable="true"':""}>
     ${ui.selMode?`<span class="selbox">${sel?"✓":""}</span>`:'<span class="drag" aria-hidden="true">⋮⋮</span>'}
     <span class="ee">${esc(e.emoji||"🍽")}</span>
-    <span class="en"><span class="t">${esc(e.name)} ${srcBadge(e)}</span><span class="s">${entryGramsLabel(e)} · Б ${fmt(c.p)} · Ж ${fmt(c.f)} · У ${fmt(c.c)}</span></span>
-    <span class="ek">${fmt(c.kcal)} <small>ккал</small></span>
+    <span class="en"><span class="t">${esc(e.name)} ${srcBadge(e)}</span><span class="s">${restricted?entryGramsLabel(e):entryGramsLabel(e)+` · Б ${fmt(c.p)} · Ж ${fmt(c.f)} · У ${fmt(c.c)}`}</span></span>
+    ${restricted?"":`<span class="ek">${fmt(c.kcal)} <small>ккал</small></span>`}
   </div>`;
 }
 function pageNutrition(){
@@ -2382,7 +2382,7 @@ function pageNutrition(){
   </div>
   <div class="nutr-tools">
     <div class="searchbox"><input class="inp" placeholder="Поиск по дневнику…" value="${esc(ui.nutrQ)}" data-input="nutr-q" aria-label="Поиск по дневнику"></div>
-    <select class="inp" style="width:auto" data-change="nutr-sort" aria-label="Сортировка"><option value="time" ${ui.nutrSort==="time"?"selected":""}>По времени</option><option value="kcal" ${ui.nutrSort==="kcal"?"selected":""}>По калориям</option><option value="name" ${ui.nutrSort==="name"?"selected":""}>По названию</option></select>
+    <select class="inp" style="width:auto" data-change="nutr-sort" aria-label="Сортировка"><option value="time" ${ui.nutrSort==="time"?"selected":""}>По времени</option>${Number(state.profile.age)>=18?`<option value="kcal" ${ui.nutrSort==="kcal"?"selected":""}>По калориям</option>`:""}<option value="name" ${ui.nutrSort==="name"?"selected":""}>По названию</option></select>
     <button class="chip ${ui.selMode?"on":""}" data-action="sel-mode">${ui.selMode?"✓ Выбор":"☑ Выбрать"}</button>
     <button class="chip" data-action="copy-yday" title="Скопировать приёмы пищи из предыдущего дня">⧉ Копировать вчера</button>
     <button class="chip" data-action="clear-day">🗑 Очистить день</button>
